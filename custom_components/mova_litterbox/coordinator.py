@@ -1,16 +1,25 @@
+import asyncio
 import logging
+import ssl
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import MovaApiClient, MovaApiError, MovaAuthError
 from .const import CONF_REFRESH_TOKEN, READABLE_PROPERTIES, SCAN_INTERVAL_SECONDS
+from .mqtt import MovaMqttClient, PropertyUpdates, create_mqtt_ssl_context
 
 _LOGGER = logging.getLogger(__name__)
+_ACTION_PENDING_TIMEOUT_SECONDS = 120
+_ACTIVE_DEVICE_STATUS_VALUES = {1, 5}
+_MOMENTARY_ACTION_PROPERTIES = {(3, 13), (3, 14)}
 
 
 class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -32,11 +41,202 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.timezone = timezone
         self.device_info: dict[str, Any] = {}
         self.pet_info: list[dict[str, Any]] = []
+        self._mqtt_task: asyncio.Task[None] | None = None
+        self._mqtt_client: MovaMqttClient | None = None
+        self._action_request_pending = False
+        self._action_seen_active = False
+        self._action_request_started: float | None = None
 
     async def async_setup(self) -> None:
         """Fetch device and pet info once during setup."""
         self.device_info = await self.client.get_device_info()
         self.pet_info = await self.client.get_pet_info()
+        mqtt_domains: dict[str, Any] | None = None
+        try:
+            mqtt_domains = await self.client.get_mqtt_domain_list()
+        except (MovaApiError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+            _LOGGER.debug(
+                "MOVA regional MQTT broker discovery failed: %s",
+                type(err).__name__,
+                exc_info=True,
+            )
+        try:
+            mqtt_metadata = await self.client.get_device_mqtt_metadata()
+        except (MovaApiError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+            _LOGGER.debug(
+                "MOVA device MQTT binding lookup failed: %s",
+                type(err).__name__,
+                exc_info=True,
+            )
+            return
+
+        if mqtt_metadata is None:
+            _LOGGER.debug("MOVA MQTT binding lookup did not find the configured device")
+            return
+
+        _LOGGER.debug(
+            "MOVA device MQTT binding: model=%s bind_domain=%s",
+            mqtt_metadata.get("model"),
+            mqtt_metadata.get("bindDomain"),
+        )
+        region_data = mqtt_domains.get("data") if mqtt_domains else None
+        region_url = (
+            region_data.get("regionUrl") if isinstance(region_data, dict) else None
+        )
+        try:
+            mqtt_ssl_context = await self.hass.async_add_executor_job(
+                create_mqtt_ssl_context
+            )
+        except (OSError, ssl.SSLError) as err:
+            _LOGGER.exception(
+                "Unable to initialize MOVA MQTT TLS; live updates are disabled: %s",
+                type(err).__name__,
+            )
+            return
+
+        self._mqtt_client = MovaMqttClient(
+            uid=self.client.uid,
+            get_access_token=self.async_get_mqtt_access_token,
+            did=self.client.did,
+            master_uid=mqtt_metadata.get("masterUid"),
+            model=mqtt_metadata.get("model"),
+            region=self.client.region,
+            region_url=region_url,
+            bind_domain=mqtt_metadata.get("bindDomain"),
+            ssl_context=mqtt_ssl_context,
+            on_properties_changed=self.async_apply_mqtt_properties,
+        )
+
+    async def async_get_mqtt_access_token(self) -> str | None:
+        """Return a current access token for MQTT connection attempts."""
+        try:
+            await self.client.ensure_token()
+        except (MovaApiError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+            _LOGGER.warning(
+                "Unable to refresh MOVA credentials for MQTT: %s",
+                type(err).__name__,
+            )
+            return None
+        return self.client.access_token
+
+    def start_mqtt_client(self) -> None:
+        """Start the MQTT listener without blocking Home Assistant startup."""
+        if self._mqtt_client is not None:
+            self._mqtt_task = self.hass.async_create_background_task(
+                self._mqtt_client.async_run(),
+                f"{self.name} MQTT listener",
+                eager_start=False,
+            )
+            self._mqtt_client = None
+
+    def async_apply_mqtt_properties(self, updates: PropertyUpdates) -> None:
+        """Apply known MQTT property updates and notify entities immediately."""
+        if self.data is None:
+            _LOGGER.debug("Ignoring MQTT properties received before initial REST data")
+            return
+
+        properties = self.data.get("properties")
+        if not isinstance(properties, dict):
+            properties = {}
+        # Preserve the REST fallback schedule; async_set_updated_data resets it.
+        self.data = {
+            **self.data,
+            "properties": {**properties, **updates},
+        }
+        self._reconcile_pending_action()
+        self.async_update_listeners()
+
+    @property
+    def device_action_in_progress(self) -> bool:
+        """Return whether the device reports a known momentary action in progress."""
+        if self._action_request_pending:
+            return True
+        properties = self.data.get("properties", {}) if self.data else {}
+        if not isinstance(properties, dict):
+            return False
+        return self._properties_report_action_in_progress(properties)
+
+    async def async_run_momentary_property_action(
+        self, siid: int, piid: int
+    ) -> None:
+        """Send a momentary property command and prevent overlapping actions."""
+        if self.device_action_in_progress:
+            raise HomeAssistantError("A MOVA device action is already in progress")
+
+        self._action_request_pending = True
+        self._action_seen_active = False
+        self._action_request_started = monotonic()
+        self.async_update_listeners()
+        try:
+            await self.client.set_property(siid, piid, 1)
+        except MovaApiError:
+            self._clear_pending_action()
+            raise
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise HomeAssistantError(
+                "The MOVA command outcome is unknown; action buttons will remain "
+                "unavailable until device status confirms idle or an idle refresh "
+                "clears the timeout"
+            ) from err
+
+    def _reconcile_pending_action(
+        self, properties: dict[tuple[int, int], Any] | None = None
+    ) -> None:
+        if not self._action_request_pending:
+            return
+        if properties is None:
+            data_properties = self.data.get("properties", {}) if self.data else {}
+            properties = (
+                data_properties if isinstance(data_properties, dict) else {}
+            )
+        if self._properties_report_action_in_progress(properties):
+            self._action_seen_active = True
+            return
+        if self._action_seen_active:
+            self._clear_pending_action()
+            return
+        if (
+            self._action_request_started is not None
+            and monotonic() - self._action_request_started
+            >= _ACTION_PENDING_TIMEOUT_SECONDS
+        ):
+            _LOGGER.warning(
+                "MOVA action completion was not observed within %s seconds; "
+                "re-enabling action buttons after an idle device refresh",
+                _ACTION_PENDING_TIMEOUT_SECONDS,
+            )
+            self._clear_pending_action()
+
+    @staticmethod
+    def _properties_report_action_in_progress(
+        properties: dict[tuple[int, int], Any],
+    ) -> bool:
+        return (
+            properties.get((2, 1)) in _ACTIVE_DEVICE_STATUS_VALUES
+            or any(
+                properties.get(coordinate) == 1
+                for coordinate in _MOMENTARY_ACTION_PROPERTIES
+            )
+        )
+
+    def _clear_pending_action(self) -> None:
+        if not self._action_request_pending:
+            return
+        self._action_request_pending = False
+        self._action_seen_active = False
+        self._action_request_started = None
+        self.async_update_listeners()
+
+    async def async_shutdown(self) -> None:
+        """Stop the MQTT listener and coordinator cleanly."""
+        if self._mqtt_task is not None:
+            self._mqtt_task.cancel()
+            try:
+                await self._mqtt_task
+            except asyncio.CancelledError:
+                pass
+            self._mqtt_task = None
+        await super().async_shutdown()
 
     def _today_str(self) -> str:
         return datetime.now(tz=ZoneInfo(self.timezone)).strftime("%Y/%m/%d")
@@ -80,6 +280,7 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.pet_info = await self.client.get_pet_info()
 
             properties = await self.client.get_properties(READABLE_PROPERTIES)
+            self._reconcile_pending_action(properties)
             visit_summary = await self.client.get_visit_summary(
                 self._today_str(), self.timezone
             )

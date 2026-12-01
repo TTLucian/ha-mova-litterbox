@@ -29,7 +29,9 @@ Reverse-engineered from the MOVAhome Android app.
 - Cleaning mode (auto / scheduled / manual)
 - Delay cleaning (0-30 minutes)
 - Deodorizing spray duration (seconds)
-- Switches: soft stool mode, DND mode, child mode, key light, key tone, manual/auto air purification, deodorizing auto spray
+- Buttons: Manual Clean / Air Purification, Manual Deodorizing
+- Switches: soft stool mode, DND mode, child mode, key light, key tone, auto air purification, deodorizing auto spray, plus experimental controls for unknown integer properties
+- Diagnostic sensors for unknown properties, including live MQTT updates; an experimental text control is available for property 3.7
 
 ## Diagnostics
 
@@ -46,7 +48,7 @@ logger:
     custom_components.mova_litterbox: debug
 ```
 
-Restart Home Assistant after changing the logger configuration. The logs include the HTTP method, endpoint, sanitized request parameters/body, response status, duration, and sanitized JSON response. Authorization headers are not logged. Passwords, tokens, account/device/pet identifiers, names, photos, serial numbers, and the serial-number and DND-schedule property values are redacted. Other response values (which may include visit or pet data) can still be personal; keep debug logs private and disable debug logging after troubleshooting.
+Restart Home Assistant after changing the logger configuration. The logs include the HTTP method, endpoint, sanitized request parameters/body, response status, duration, and sanitized JSON response. The integration discovers and connects to MQTT during setup, independently of DEBUG logging, and applies recognized device-property updates to Home Assistant entities as they arrive. The MQTT listener verifies the broker against the bundled MOVA/Dreame CA, checks the hostname, and never publishes. Certificate loading runs in Home Assistant's executor to avoid blocking its event loop. **Manual Clean / Air Purification** and **Manual Deodorizing** are momentary buttons; they are unavailable while the device reports a known active action, to avoid overlapping commands. Set deodorizing duration with **Deodorizing Spray Duration**. REST polling remains enabled every 60 seconds as a backup and for pet, visit, and consumable data that has not been observed on MQTT. During development, MQTT DEBUG logs include candidate and verified brokers, the exact subscription topic, message topic/QoS/retain/message ID/size, parsed property coordinates and mapped keys, event service/event/argument IDs, and raw payload. Payloads may contain personal data, including account/device identifiers or pet and visit details. Keep debug logs private, redact them before sharing, and disable debug logging after troubleshooting. Raw MQTT payload and topic logging must be removed or redacted before release. MQTT account credentials are never logged. The full device-list response is omitted from logs. Authorization headers are not logged. Passwords, tokens, account/device/pet identifiers, names, photos, serial numbers, and the serial-number and DND-schedule property values are redacted from HTTP diagnostics. Other HTTP response values (which may include visit or pet data) can still be personal.
 
 ## Installation
 
@@ -93,6 +95,7 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 | 2    | Error code    | int  | R   | 0 = no error |
 | 5    | Timestamp     | int  | R   | Unix epoch   |
 | 6    | Unknown       | int  | R   |              |
+| 9    | Unknown       | int  | R   |              |
 | 10   | Unknown       | int  | R   |              |
 
 ### Service 3: Settings
@@ -110,14 +113,20 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 | 10   | Key tone                   | int    | RW  | 0 = off, 1 = on                     |
 | 11   | Delay cleaning             | int    | RW  | 0-30 minutes                        |
 | 12   | Unknown                    | int    | R   |                                     |
-| 13   | Manual air purification    | int    | RW  | 0 = off, 1 = on                     |
-| 14   | Unknown                    | int    | R   |                                     |
+| 13   | Manual Clean / Air Purification | int | RW | Momentary action |
+| 14   | Manual Deodorizing         | int    | RW  | Momentary action                    |
 | 15   | Auto air purification      | int    | RW  | 0 = off, 1 = on                     |
 | 16   | Deodorizing auto spray     | int    | RW  | 0 = off, 1 = on                     |
 | 17   | Unknown                    | int    | R   |                                     |
 | 18   | Deodorizing spray duration | int    | RW  | Seconds                             |
 | 19   | Unknown                    | int    | R   |                                     |
 | 20   | Hex config                 | hex    | R   |                                     |
+
+### Unknown Property Test Entities
+
+The integration exposes sensors named by service/property coordinates for the currently unknown properties: `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, `3.12`, `3.17`, and `3.19`. These show the raw values returned by REST and MQTT so changes caused by app actions can be observed.
+
+Experimental switches are provided for integer settings `3.2`, `3.12`, `3.17`, and `3.19`; they send `0` or `1`. Property `3.7` has an experimental text control that sends the entered value as a string. The API reference currently marks these properties read-only, so test writes may be rejected. A successful cloud response is checked for the device-level result code before Home Assistant reports success. Use these controls only for deliberate testing.
 
 ### DND Schedule Encoding
 
@@ -143,7 +152,7 @@ For full REST API details including authentication, endpoints, and visit data fi
 
 ## Contributing
 
-Contributions welcome. Several properties (piid 2, 7, 12, 13, 14, 17, 19) are still unmapped. If you can identify what they control in the MOVAhome app, please open an issue or PR.
+Contributions welcome. The meaning and writability of properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, `3.12`, `3.17`, and `3.19` remain unconfirmed. If you identify what they control in the MOVAhome app, please open an issue or PR.
 
 ## Disclaimer
 

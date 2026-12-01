@@ -7,7 +7,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import MovaApiError, MovaAuthError
-from .const import CONF_DID, PROPERTY_DEFINITIONS, SWITCH_ICONS, SWITCH_PROPERTIES
+from .const import (
+    CONF_DID,
+    EXPERIMENTAL_SWITCH_PROPERTIES,
+    PROPERTY_DEFINITIONS,
+    SWITCH_ICONS,
+    SWITCH_PROPERTIES,
+)
 from .coordinator import MovaLitterboxCoordinator
 from .entity import MovaBaseEntity
 
@@ -25,6 +31,10 @@ async def async_setup_entry(
         MovaSettingSwitch(coordinator, did, siid, piid)
         for siid, piid in SWITCH_PROPERTIES
     ]
+    entities.extend(
+        MovaSettingSwitch(coordinator, did, siid, piid, test_control=True)
+        for siid, piid in EXPERIMENTAL_SWITCH_PROPERTIES
+    )
     async_add_entities(entities)
 
 
@@ -35,12 +45,15 @@ class MovaSettingSwitch(MovaBaseEntity, SwitchEntity):
         did: str,
         siid: int,
         piid: int,
+        *,
+        test_control: bool = False,
     ) -> None:
         prop_def = PROPERTY_DEFINITIONS[(siid, piid)]
-        entity_key = prop_def[0]
-        if (siid, piid) == (3, 13):
-            entity_key = "setting_13"
-        super().__init__(coordinator, did, entity_key, prop_def[1])
+        key, name, _ = prop_def
+        if test_control:
+            key = f"{key}_test"
+            name = f"{name} Test"
+        super().__init__(coordinator, did, key, name)
         self._siid = siid
         self._piid = piid
         self._attr_icon = SWITCH_ICONS.get((siid, piid))

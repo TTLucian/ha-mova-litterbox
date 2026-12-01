@@ -15,6 +15,8 @@ from .const import (
     CONSUMABLE_TYPE_MAP,
     DEVICE_STATUS_MAP,
     ERROR_CODE_MAP,
+    PROPERTY_DEFINITIONS,
+    UNKNOWN_PROPERTY_COORDINATES,
 )
 from .coordinator import MovaLitterboxCoordinator
 from .entity import MovaBaseEntity
@@ -41,6 +43,10 @@ async def async_setup_entry(
     entities.append(MovaTimestampSensor(coordinator, did))
     entities.append(MovaDndScheduleSensor(coordinator, did))
     entities.append(MovaHexConfigSensor(coordinator, did))
+    entities.extend(
+        MovaUnknownPropertySensor(coordinator, did, siid, piid)
+        for siid, piid in UNKNOWN_PROPERTY_COORDINATES
+    )
 
     for pet in coordinator.pet_info:
         pet_id = pet.get("id", "")
@@ -184,6 +190,32 @@ class MovaTimestampSensor(MovaBaseSensor):
     def native_value(self) -> int | None:
         props = self.coordinator.data.get("properties", {})
         return props.get((2, 5))
+
+
+class MovaUnknownPropertySensor(MovaBaseSensor):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:help-circle-outline"
+
+    def __init__(
+        self, coordinator: MovaLitterboxCoordinator, did: str, siid: int, piid: int
+    ) -> None:
+        key, name, _ = PROPERTY_DEFINITIONS[(siid, piid)]
+        super().__init__(coordinator, did, key, name)
+        self._siid = siid
+        self._piid = piid
+
+    @property
+    def native_value(self) -> str | int | float | None:
+        value: Any = self.coordinator.data.get("properties", {}).get(
+            (self._siid, self._piid)
+        )
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return str(value).lower()
+        if isinstance(value, (str, int, float)):
+            return value
+        return str(value)
 
 
 class MovaDndScheduleSensor(MovaBaseSensor):

@@ -42,6 +42,7 @@ TENANT_ID = "000002"
 
 ENDPOINT_AUTH_TOKEN = "/dreame-auth/oauth/token"
 ENDPOINT_DEVICE_LIST = "/dreame-user-iot/iotuserbind/device/listV4"
+ENDPOINT_MQTT_DOMAIN_LIST = "/dreame-user-iot/iotmqttdomain/v2/list"
 ENDPOINT_SEND_COMMAND = "/dreame-iot-com-20000/device/sendCommand"
 ENDPOINT_DEVICE_INFO = "/mova/mova-pet/mova-pet-cat-litter/deviceInfo/query"
 ENDPOINT_PET_INFO = "/mova/mova-pet/mova-pet-cat-litter/userPet/info"
@@ -79,7 +80,14 @@ CONSUMABLE_TYPE_MAP = {
     3: "Consumable 3",
 }
 
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.SELECT, Platform.NUMBER]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.SELECT,
+    Platform.NUMBER,
+    Platform.TEXT,
+]
 
 # MIoT property definitions: (siid, piid) -> (key, description, writable)
 PROPERTY_DEFINITIONS = {
@@ -90,32 +98,52 @@ PROPERTY_DEFINITIONS = {
     (2, 1): ("device_status", "Device Status", False),
     (2, 2): ("error_code", "Error Code", False),
     (2, 5): ("timestamp", "Timestamp", False),
-    (2, 6): ("status_6", "Status 6", False),
-    (2, 10): ("status_10", "Status 10", False),
+    (2, 6): ("unknown_property_2_6", "Unknown Property 2.6", False),
+    (2, 9): ("unknown_property_2_9", "Unknown Property 2.9", False),
+    (2, 10): ("unknown_property_2_10", "Unknown Property 2.10", False),
     # Service 3: Settings
     (3, 1): ("cleaning_mode", "Cleaning Mode", True),
-    (3, 2): ("setting_2", "Setting 2", False),
+    (3, 2): ("unknown_property_3_2", "Unknown Property 3.2", False),
     (3, 4): ("soft_stool_mode", "Soft Stool Mode", True),
     (3, 5): ("dnd_mode", "Do Not Disturb", True),
     (3, 6): ("dnd_schedule", "DND Schedule", True),
-    (3, 7): ("setting_7", "Setting 7", False),
+    (3, 7): ("unknown_property_3_7", "Unknown Property 3.7", False),
     (3, 8): ("child_mode", "Child Mode", True),
     (3, 9): ("key_light", "Key Light", True),
     (3, 10): ("key_tone", "Key Tone", True),
     (3, 11): ("delay_cleaning", "Delay Cleaning", True),
-    (3, 12): ("setting_12", "Setting 12", False),
-    (3, 13): ("manual_air_purification", "Manual Air Purification", True),
-    (3, 14): ("setting_14", "Setting 14", False),
+    (3, 12): ("unknown_property_3_12", "Unknown Property 3.12", False),
+    (3, 13): (
+        "manual_clean_air_purification",
+        "Manual Clean / Air Purification",
+        True,
+    ),
+    (3, 14): ("manual_deodorizing", "Manual Deodorizing", True),
     (3, 15): ("auto_air_purification", "Auto Air Purification", True),
     (3, 16): ("deodorizing_auto_spray", "Deodorizing Auto Spray", True),
-    (3, 17): ("setting_17", "Setting 17", False),
+    (3, 17): ("unknown_property_3_17", "Unknown Property 3.17", False),
     (3, 18): ("deodorizing_spray_duration", "Deodorizing Spray Duration", True),
-    (3, 19): ("setting_19", "Setting 19", False),
+    (3, 19): ("unknown_property_3_19", "Unknown Property 3.19", False),
     (3, 20): ("hex_config", "Hex Config", False),
 }
 
 READABLE_PROPERTIES = list(PROPERTY_DEFINITIONS.keys())
 WRITABLE_PROPERTIES = [k for k, v in PROPERTY_DEFINITIONS.items() if v[2]]
+
+UNKNOWN_PROPERTY_COORDINATES = [
+    (2, 6),
+    (2, 9),
+    (2, 10),
+    (3, 2),
+    (3, 7),
+    (3, 12),
+    (3, 17),
+    (3, 19),
+]
+
+# Experimental controls; writes may be rejected because these are not confirmed writable.
+EXPERIMENTAL_SWITCH_PROPERTIES = [(3, 2), (3, 12), (3, 17), (3, 19)]
+EXPERIMENTAL_TEXT_PROPERTIES = [(3, 7)]
 
 # Switches: writable boolean properties (0/1 toggle)
 SWITCH_PROPERTIES = [
@@ -124,7 +152,6 @@ SWITCH_PROPERTIES = [
     (3, 8),   # child_mode
     (3, 9),   # key_light
     (3, 10),  # key_tone
-    (3, 13),  # manual_air_purification
     (3, 15),  # auto_air_purification
     (3, 16),  # deodorizing_auto_spray
 ]
@@ -135,7 +162,6 @@ SWITCH_ICONS = {
     (3, 8): "mdi:account-child",
     (3, 9): "mdi:lightbulb-outline",
     (3, 10): "mdi:volume-high",
-    (3, 13): "mdi:air-purifier",
     (3, 15): "mdi:air-purifier",
     (3, 16): "mdi:spray",
 }

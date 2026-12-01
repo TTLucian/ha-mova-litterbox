@@ -17,6 +17,7 @@ from .const import (
     ENDPOINT_CONSUMABLES,
     ENDPOINT_DEVICE_INFO,
     ENDPOINT_DEVICE_LIST,
+    ENDPOINT_MQTT_DOMAIN_LIST,
     ENDPOINT_PET_INFO,
     ENDPOINT_SEND_COMMAND,
     ENDPOINT_VISIT_DETAIL,
@@ -128,6 +129,10 @@ class MovaApiClient:
         return self._uid
 
     @property
+    def access_token(self) -> str | None:
+        return self._access_token
+
+    @property
     def did(self) -> str | None:
         return self._did
 
@@ -204,6 +209,7 @@ class MovaApiClient:
         body: Any,
         *,
         parse_error: bool = False,
+        include_body: bool = True,
         content_type: str | None = None,
         content_length: int | None = None,
     ) -> None:
@@ -220,6 +226,17 @@ class MovaApiClient:
                 duration_ms,
                 content_type,
                 content_length,
+            )
+            return
+
+        if not include_body:
+            _LOGGER.debug(
+                "MOVA API response: method=%s endpoint=%s status=%s "
+                "duration_ms=%.0f body=<omitted>",
+                method,
+                endpoint,
+                status,
+                duration_ms,
             )
             return
 
@@ -243,6 +260,7 @@ class MovaApiClient:
         params: dict[str, str] | None = None,
         json_body: Any = None,
         data: str | None = None,
+        log_response_body: bool = True,
     ) -> tuple[int, Any | None]:
         endpoint = self._log_request(
             method,
@@ -283,6 +301,7 @@ class MovaApiClient:
                     response.status,
                     (time.monotonic() - started) * 1000,
                     body,
+                    include_body=log_response_body,
                 )
                 return response.status, body
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
@@ -396,7 +415,9 @@ class MovaApiClient:
 
         await self.login()
 
-    async def get_device_list(self) -> list[dict[str, Any]]:
+    async def get_device_list(
+        self, *, log_response_body: bool = True
+    ) -> list[dict[str, Any]]:
         await self.ensure_token()
         url = f"{self._base_url}{ENDPOINT_DEVICE_LIST}"
         body = {
@@ -413,6 +434,7 @@ class MovaApiClient:
             json_body=body,
             headers=self._headers(),
             timeout=timeout,
+            log_response_body=log_response_body,
         )
         if status == 401:
             raise MovaAuthError("Authentication failed")
@@ -427,6 +449,34 @@ class MovaApiClient:
             if isinstance(page, dict):
                 return page.get("records", [])
         return data if isinstance(data, list) else []
+
+    async def get_device_mqtt_metadata(self) -> dict[str, str] | None:
+        """Return the configured device fields required to build its MQTT topic."""
+        did = self._did
+        if did is None:
+            return None
+
+        devices = await self.get_device_list(log_response_body=False)
+        device = next(
+            (item for item in devices if str(item.get("did", "")) == did),
+            None,
+        )
+        if device is None:
+            return None
+
+        metadata: dict[str, str] = {}
+        for field in ("model", "bindDomain", "masterUid"):
+            value = device.get(field)
+            if isinstance(value, str):
+                metadata[field] = value
+        return metadata
+
+    async def get_mqtt_domain_list(self) -> dict[str, Any]:
+        """Fetch regional MQTT broker discovery metadata."""
+        return await self._get(
+            ENDPOINT_MQTT_DOMAIN_LIST,
+            {"region": self._region, "qrCodePair": "false"},
+        )
 
     def _next_request_id(self) -> int:
         self._request_id += 1
@@ -583,7 +633,40 @@ class MovaApiClient:
             "id": request_id,
             "timestamp": self._timestamp(),
         }
-        return await self._post(ENDPOINT_SEND_COMMAND, body)
+        result = await self._post(ENDPOINT_SEND_COMMAND, body)
+        result_data = result.get("data", result)
+        if isinstance(result_data, dict):
+            property_results = result_data.get("result")
+        elif isinstance(result_data, list):
+            property_results = result_data
+        else:
+            property_results = None
+
+        if not isinstance(property_results, list):
+            raise MovaApiError(
+                f"Property write {siid}.{piid} returned no result"
+            )
+
+        matching_results = [
+            item
+            for item in property_results
+            if isinstance(item, dict)
+            and item.get("siid") == siid
+            and item.get("piid") == piid
+        ]
+        if not matching_results:
+            raise MovaApiError(
+                f"Property write {siid}.{piid} was not acknowledged"
+            )
+
+        for item in matching_results:
+            code = item.get("code")
+            if code != 0:
+                raise MovaApiError(
+                    f"Device rejected property write {siid}.{piid} "
+                    f"with result code {code!r}"
+                )
+        return result
 
     async def get_visit_summary(
         self, date: str, timezone: str
