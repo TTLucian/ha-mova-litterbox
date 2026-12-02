@@ -220,6 +220,8 @@ class MovaMqttClient:
         bind_domain: str | None,
         ssl_context: ssl.SSLContext,
         on_properties_changed: Callable[[PropertyUpdates], None],
+        on_connection_changed: Callable[[bool], None] | None = None,
+        on_message_received: Callable[[], None] | None = None,
     ) -> None:
         self._uid = uid
         self._get_access_token = get_access_token
@@ -231,6 +233,8 @@ class MovaMqttClient:
         self._bind_domain = bind_domain
         self._ssl_context = ssl_context
         self._on_properties_changed = on_properties_changed
+        self._on_connection_changed = on_connection_changed
+        self._on_message_received = on_message_received
 
     async def async_run(self) -> None:
         if self._region not in BASE_URLS:
@@ -264,6 +268,7 @@ class MovaMqttClient:
             _LOGGER.debug("MOVA MQTT probe skipped: invalid device topic metadata")
             return
 
+        self._notify_connection_changed(False)
         candidates = [
             _MqttEndpoint(
                 host=f"app.mt.{self._region}.iot.mova-tech.com",
@@ -375,49 +380,59 @@ class MovaMqttClient:
             timeout=_MQTT_TIMEOUT_SECONDS,
             keepalive=30,
         ) as client:
-            _LOGGER.debug(
-                "MOVA MQTT connected: host=%s port=%s",
-                endpoint.host,
-                endpoint.port,
-            )
-            await client.subscribe(topic, qos=0)
-            _LOGGER.debug(
-                "MOVA MQTT subscribed: host=%s port=%s topic=%s qos=0",
-                endpoint.host,
-                endpoint.port,
-                topic,
-            )
-            async for message in client.messages:
-                summary = _message_summary(message.payload)
-                property_updates = _property_updates(
-                    message.payload, str(self._did)
-                )
-                if property_updates:
-                    self._on_properties_changed(property_updates)
+            self._notify_connection_changed(True)
+            try:
                 _LOGGER.debug(
-                    "MOVA MQTT message received: topic=%s qos=%s retain=%s mid=%s payload_bytes=%s method=%s property_count=%s property_ids=%s property_keys=%s event_siid=%s event_eiid=%s event_argument_count=%s event_argument_piids=%s event_arguments_truncated=%s payload=%s",
-                    message.topic,
-                    message.qos,
-                    message.retain,
-                    message.mid,
-                    len(message.payload),
-                    summary.method,
-                    summary.property_count
-                    if summary.property_count is not None
-                    else "unknown",
-                    summary.property_ids,
-                    summary.property_keys,
-                    summary.event_siid,
-                    summary.event_eiid,
-                    summary.event_argument_count
-                    if summary.event_argument_count is not None
-                    else "unknown",
-                    summary.event_argument_piids,
-                    summary.event_arguments_truncated,
-                    message.payload.decode("utf-8", errors="replace"),
+                    "MOVA MQTT connected: host=%s port=%s",
+                    endpoint.host,
+                    endpoint.port,
                 )
-            _LOGGER.debug(
-                "MOVA MQTT message stream ended: host=%s port=%s",
-                endpoint.host,
-                endpoint.port,
-            )
+                await client.subscribe(topic, qos=0)
+                _LOGGER.debug(
+                    "MOVA MQTT subscribed: host=%s port=%s topic=%s qos=0",
+                    endpoint.host,
+                    endpoint.port,
+                    topic,
+                )
+                async for message in client.messages:
+                    summary = _message_summary(message.payload)
+                    property_updates = _property_updates(
+                        message.payload, str(self._did)
+                    )
+                    if property_updates:
+                        self._on_properties_changed(property_updates)
+                    if self._on_message_received is not None:
+                        self._on_message_received()
+                    _LOGGER.debug(
+                        "MOVA MQTT message received: topic=%s qos=%s retain=%s mid=%s payload_bytes=%s method=%s property_count=%s property_ids=%s property_keys=%s event_siid=%s event_eiid=%s event_argument_count=%s event_argument_piids=%s event_arguments_truncated=%s payload=%s",
+                        message.topic,
+                        message.qos,
+                        message.retain,
+                        message.mid,
+                        len(message.payload),
+                        summary.method,
+                        summary.property_count
+                        if summary.property_count is not None
+                        else "unknown",
+                        summary.property_ids,
+                        summary.property_keys,
+                        summary.event_siid,
+                        summary.event_eiid,
+                        summary.event_argument_count
+                        if summary.event_argument_count is not None
+                        else "unknown",
+                        summary.event_argument_piids,
+                        summary.event_arguments_truncated,
+                        message.payload.decode("utf-8", errors="replace"),
+                    )
+                _LOGGER.debug(
+                    "MOVA MQTT message stream ended: host=%s port=%s",
+                    endpoint.host,
+                    endpoint.port,
+                )
+            finally:
+                self._notify_connection_changed(False)
+
+    def _notify_connection_changed(self, connected: bool) -> None:
+        if self._on_connection_changed is not None:
+            self._on_connection_changed(connected)

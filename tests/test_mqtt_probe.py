@@ -3,12 +3,12 @@ import ssl
 import unittest
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.mova_litterbox.button import (
-    MovaManualCleanAirPurificationButton,
+    MovaManualAirPurificationButton,
     MovaManualDeodorizingButton,
 )
 from custom_components.mova_litterbox.coordinator import MovaLitterboxCoordinator
@@ -51,7 +51,7 @@ class MqttProbeTests(unittest.TestCase):
         self.assertEqual(summary.property_count, 1)
         self.assertEqual(summary.property_ids, ("3.13",))
         self.assertEqual(
-            summary.property_keys, ("manual_clean_air_purification",)
+            summary.property_keys, ("manual_air_purification",)
         )
         self.assertNotIn("private", repr(summary))
 
@@ -91,6 +91,7 @@ class MqttProbeTests(unittest.TestCase):
             "properties": {(3, 13): 0},
             "visit_summary": {"toiletsCount": 2},
         }
+        coordinator._property_update_generation = {}
         coordinator._action_request_pending = False
         coordinator._action_seen_active = False
         coordinator._action_request_started = None
@@ -111,6 +112,7 @@ class MqttProbeTests(unittest.TestCase):
     def test_action_buttons_stay_unavailable_until_device_returns_idle(self) -> None:
         coordinator = object.__new__(MovaLitterboxCoordinator)
         coordinator.data = {"properties": {(2, 1): 0, (3, 13): 0, (3, 14): 0}}
+        coordinator._property_update_generation = {}
         coordinator._action_request_pending = False
         coordinator._action_seen_active = False
         coordinator._action_request_started = None
@@ -137,6 +139,7 @@ class MqttProbeTests(unittest.TestCase):
     def test_action_timeout_keeps_buttons_locked_until_device_reports_idle(self) -> None:
         coordinator = object.__new__(MovaLitterboxCoordinator)
         coordinator.data = {"properties": {(2, 1): 0, (3, 13): 0, (3, 14): 0}}
+        coordinator._property_update_generation = {}
         coordinator._action_request_pending = False
         coordinator._action_seen_active = False
         coordinator._action_request_started = None
@@ -279,6 +282,8 @@ class MqttProbeTests(unittest.TestCase):
 
     def test_message_log_includes_transport_metadata_and_raw_payload(self) -> None:
         on_properties_changed = MagicMock()
+        on_connection_changed = MagicMock()
+        on_message_received = MagicMock()
         probe = MovaMqttClient(
             uid="account-uid",
             get_access_token=AsyncMock(return_value="private-token"),
@@ -290,6 +295,8 @@ class MqttProbeTests(unittest.TestCase):
             bind_domain="20000.mt.eu.iot.mova-tech.com:19974",
             ssl_context=create_mqtt_ssl_context(),
             on_properties_changed=on_properties_changed,
+            on_connection_changed=on_connection_changed,
+            on_message_received=on_message_received,
         )
         endpoint = _MqttEndpoint("app.mt.eu.iot.mova-tech.com", 19974)
         topic = "/status/device-id/master-uid/mova.litterbox.q2504/eu/"
@@ -333,6 +340,11 @@ class MqttProbeTests(unittest.TestCase):
         self.assertIn("property_ids=('3.13',)", output)
         self.assertIn(payload.decode(), output)
         on_properties_changed.assert_called_once_with({(3, 13): 7})
+        self.assertEqual(
+            on_connection_changed.call_args_list,
+            [call(True), call(False)],
+        )
+        on_message_received.assert_called_once_with()
 
     def test_manual_deodorizing_button_starts_the_momentary_action(self) -> None:
         coordinator = MagicMock()
@@ -345,20 +357,18 @@ class MqttProbeTests(unittest.TestCase):
 
         coordinator.async_run_momentary_property_action.assert_awaited_once_with(3, 14)
 
-    def test_manual_clean_air_purification_button_starts_its_miot_action(self) -> None:
+    def test_manual_air_purification_button_starts_its_miot_action(self) -> None:
         coordinator = MagicMock()
         coordinator.async_run_momentary_property_action = AsyncMock()
-        button = MovaManualCleanAirPurificationButton(
+        button = MovaManualAirPurificationButton(
             cast(MovaLitterboxCoordinator, coordinator), "device-id"
         )
 
         asyncio.run(button.async_press())
 
         coordinator.async_run_momentary_property_action.assert_awaited_once_with(3, 13)
-        self.assertEqual(button._attr_name, "Manual Clean / Air Purification")
-        self.assertEqual(
-            button._attr_unique_id, "device-id_manual_clean_air_purification"
-        )
+        self.assertEqual(button._attr_name, "Manual Air Purification")
+        self.assertEqual(button._attr_unique_id, "device-id_manual_air_purification")
 
     def test_action_button_is_unavailable_while_device_action_is_active(self) -> None:
         coordinator = MagicMock()

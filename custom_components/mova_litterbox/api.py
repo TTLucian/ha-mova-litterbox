@@ -101,6 +101,10 @@ class MovaAuthError(MovaApiError):
     pass
 
 
+class MovaDeviceOfflineError(MovaApiError):
+    pass
+
+
 class MovaApiClient:
     def __init__(
         self,
@@ -589,7 +593,11 @@ class MovaApiClient:
             "id": request_id,
             "timestamp": self._timestamp(),
         }
+        self._last_property_results = []
         result = await self._post(ENDPOINT_SEND_COMMAND, body)
+        if result.get("code") == 80001:
+            raise MovaDeviceOfflineError("MOVA device did not respond to the property probe")
+
         properties = {}
         result_data = result.get("data", result)
         if isinstance(result_data, dict):
@@ -598,7 +606,6 @@ class MovaApiClient:
             result_params = result_data
         else:
             result_params = []
-        self._last_property_results = []
         for prop in result_params:
             key = (prop.get("siid"), prop.get("piid"))
             properties[key] = prop.get("value")
@@ -610,6 +617,11 @@ class MovaApiClient:
                     "value": prop.get("value"),
                 }
             )
+        if result_params and all(
+            isinstance(prop, dict) and prop.get("code") == -4003
+            for prop in result_params
+        ):
+            raise MovaDeviceOfflineError("MOVA device reports itself as offline")
         return properties
 
     async def set_property(self, siid: int, piid: int, value: Any) -> dict[str, Any]:

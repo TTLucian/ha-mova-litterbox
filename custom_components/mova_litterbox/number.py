@@ -51,12 +51,11 @@ class MovaDelayCleaningNumber(MovaBaseEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         try:
-            await self.coordinator.client.set_property(3, 11, int(value))
+            await self.coordinator.async_set_property(3, 11, int(value))
         except MovaAuthError as err:
             raise HomeAssistantError(f"Authentication failed while setting delay cleaning: {err}") from err
         except MovaApiError as err:
             raise HomeAssistantError(f"Failed to set delay cleaning: {err}") from err
-        await self.coordinator.async_request_refresh()
 
 
 class MovaDeodorizingSprayDurationNumber(MovaBaseEntity, NumberEntity):
@@ -86,9 +85,8 @@ class MovaDeodorizingSprayDurationNumber(MovaBaseEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         try:
-            await self.coordinator.client.set_property(3, 18, int(value))
+            await self.coordinator.async_set_property(3, 18, int(value))
         except MovaAuthError as err:
             raise HomeAssistantError(f"Authentication failed while setting spray duration: {err}") from err
         except MovaApiError as err:
             raise HomeAssistantError(f"Failed to set spray duration: {err}") from err
-        await self.coordinator.async_request_refresh()

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import ssl
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,7 +12,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import MovaApiClient, MovaApiError, MovaAuthError
+from .api import (
+    MovaApiClient,
+    MovaApiError,
+    MovaAuthError,
+    MovaDeviceOfflineError,
+)
 from .const import CONF_REFRESH_TOKEN, READABLE_PROPERTIES, SCAN_INTERVAL_SECONDS
 from .mqtt import MovaMqttClient, PropertyUpdates, create_mqtt_ssl_context
 
@@ -46,6 +51,11 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._action_request_pending = False
         self._action_seen_active = False
         self._action_request_started: float | None = None
+        self._property_update_generation: dict[tuple[int, int], int] = {}
+        self._mqtt_connected: bool | None = None
+        self._mqtt_last_message: datetime | None = None
+        self._device_reachable: bool | None = None
+        self._device_reachability_checked_at: datetime | None = None
 
     async def async_setup(self) -> None:
         """Fetch device and pet info once during setup."""
@@ -105,6 +115,8 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             bind_domain=mqtt_metadata.get("bindDomain"),
             ssl_context=mqtt_ssl_context,
             on_properties_changed=self.async_apply_mqtt_properties,
+            on_connection_changed=self.async_set_mqtt_connected,
+            on_message_received=self.async_record_mqtt_message,
         )
 
     async def async_get_mqtt_access_token(self) -> str | None:
@@ -129,22 +141,99 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             self._mqtt_client = None
 
+    @property
+    def mqtt_connected(self) -> bool | None:
+        """Return whether Home Assistant's MQTT listener is connected to MOVA."""
+        return self._mqtt_connected
+
+    @property
+    def mqtt_last_message(self) -> datetime | None:
+        """Return when the last message arrived on this device's MQTT topic."""
+        return self._mqtt_last_message
+
+    @property
+    def device_reachable(self) -> bool | None:
+        """Return the latest reachability result from the REST property probe."""
+        return self._device_reachable
+
+    @property
+    def device_reachability_checked_at(self) -> datetime | None:
+        """Return when the last REST property reachability probe completed."""
+        return self._device_reachability_checked_at
+
+    def async_set_mqtt_connected(self, connected: bool) -> None:
+        """Record the MQTT listener's broker connection state."""
+        if self._mqtt_connected == connected:
+            return
+        self._mqtt_connected = connected
+        self.async_update_listeners()
+
+    def async_record_mqtt_message(self) -> None:
+        """Record an inbound message from the configured device topic."""
+        self._mqtt_last_message = datetime.now(tz=timezone.utc)
+        self.async_update_listeners()
+
+    def _set_device_reachability(self, reachable: bool | None) -> None:
+        self._device_reachable = reachable
+        self._device_reachability_checked_at = datetime.now(tz=timezone.utc)
+        self.async_update_listeners()
+
+    @staticmethod
+    def _property_results_indicate_reachability(
+        results: list[dict[str, Any]],
+    ) -> bool | None:
+        if not results:
+            return None
+        return not all(result.get("code") == -4003 for result in results)
+
     def async_apply_mqtt_properties(self, updates: PropertyUpdates) -> None:
         """Apply known MQTT property updates and notify entities immediately."""
+        self._apply_property_updates(updates)
+        self._reconcile_pending_action()
+
+    async def async_set_property(
+        self, siid: int, piid: int, value: Any
+    ) -> None:
+        """Set a property and optimistically update state until telemetry refreshes it."""
+        await self.client.set_property(siid, piid, value)
+        self._apply_property_updates({(siid, piid): value})
+
+    def _apply_property_updates(self, updates: PropertyUpdates) -> None:
         if self.data is None:
-            _LOGGER.debug("Ignoring MQTT properties received before initial REST data")
+            _LOGGER.debug("Ignoring property updates received before initial REST data")
             return
 
         properties = self.data.get("properties")
         if not isinstance(properties, dict):
             properties = {}
-        # Preserve the REST fallback schedule; async_set_updated_data resets it.
+        for coordinate in updates:
+            self._property_update_generation[coordinate] = (
+                self._property_update_generation.get(coordinate, 0) + 1
+            )
         self.data = {
             **self.data,
             "properties": {**properties, **updates},
         }
-        self._reconcile_pending_action()
         self.async_update_listeners()
+
+    def _preserve_property_updates_since(
+        self,
+        properties: dict[tuple[int, int], Any],
+        generations_at_refresh_start: dict[tuple[int, int], int],
+    ) -> dict[tuple[int, int], Any]:
+        """Keep newer MQTT/optimistic values over a REST read started earlier."""
+        current_properties = self.data.get("properties", {}) if self.data else {}
+        if not isinstance(current_properties, dict):
+            return properties
+
+        merged_properties = properties.copy()
+        for coordinate, generation in self._property_update_generation.items():
+            if (
+                generation > generations_at_refresh_start.get(coordinate, 0)
+                and coordinate in current_properties
+            ):
+                merged_properties[coordinate] = current_properties[coordinate]
+        return merged_properties
 
     @property
     def device_action_in_progress(self) -> bool:
@@ -276,10 +365,32 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return weights
 
     async def _async_update_data(self) -> dict[str, Any]:
+        property_generations_at_start = self._property_update_generation.copy()
         try:
             self.pet_info = await self.client.get_pet_info()
 
-            properties = await self.client.get_properties(READABLE_PROPERTIES)
+            try:
+                properties = await self.client.get_properties(READABLE_PROPERTIES)
+            except MovaDeviceOfflineError:
+                self._set_device_reachability(False)
+                current_properties = self.data.get("properties", {}) if self.data else {}
+                properties = (
+                    current_properties
+                    if isinstance(current_properties, dict)
+                    else {}
+                )
+            except (MovaApiError, aiohttp.ClientError, asyncio.TimeoutError):
+                self._set_device_reachability(None)
+                raise
+            else:
+                self._set_device_reachability(
+                    self._property_results_indicate_reachability(
+                        self.client.last_property_results
+                    )
+                )
+            properties = self._preserve_property_updates_since(
+                properties, property_generations_at_start
+            )
             self._reconcile_pending_action(properties)
             visit_summary = await self.client.get_visit_summary(
                 self._today_str(), self.timezone

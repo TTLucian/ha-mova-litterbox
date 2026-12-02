@@ -81,6 +81,7 @@ CONSUMABLE_TYPE_MAP = {
 }
 
 PLATFORMS = [
+    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.SENSOR,
     Platform.SWITCH,
@@ -114,16 +115,16 @@ PROPERTY_DEFINITIONS = {
     (3, 11): ("delay_cleaning", "Delay Cleaning", True),
     (3, 12): ("unknown_property_3_12", "Unknown Property 3.12", False),
     (3, 13): (
-        "manual_clean_air_purification",
-        "Manual Clean / Air Purification",
+        "manual_air_purification",
+        "Manual Air Purification",
         True,
     ),
     (3, 14): ("manual_deodorizing", "Manual Deodorizing", True),
     (3, 15): ("auto_air_purification", "Auto Air Purification", True),
     (3, 16): ("deodorizing_auto_spray", "Deodorizing Auto Spray", True),
-    (3, 17): ("unknown_property_3_17", "Unknown Property 3.17", False),
+    (3, 17): ("air_purification_mode", "Air Purification Mode", False),
     (3, 18): ("deodorizing_spray_duration", "Deodorizing Spray Duration", True),
-    (3, 19): ("unknown_property_3_19", "Unknown Property 3.19", False),
+    (3, 19): ("dnd_fresh_air", "DND Fresh Air", False),
     (3, 20): ("hex_config", "Hex Config", False),
 }
 
@@ -137,12 +138,10 @@ UNKNOWN_PROPERTY_COORDINATES = [
     (3, 2),
     (3, 7),
     (3, 12),
-    (3, 17),
-    (3, 19),
 ]
 
 # Experimental controls; writes may be rejected because these are not confirmed writable.
-EXPERIMENTAL_SWITCH_PROPERTIES = [(3, 2), (3, 12), (3, 17), (3, 19)]
+EXPERIMENTAL_SWITCH_PROPERTIES = [(3, 2), (3, 12), (3, 19)]
 EXPERIMENTAL_TEXT_PROPERTIES = [(3, 7)]
 
 # Switches: writable boolean properties (0/1 toggle)
@@ -164,4 +163,5 @@ SWITCH_ICONS = {
     (3, 10): "mdi:volume-high",
     (3, 15): "mdi:air-purifier",
     (3, 16): "mdi:spray",
+    (3, 19): "mdi:air-filter",
 }

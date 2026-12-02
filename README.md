@@ -29,7 +29,7 @@ Reverse-engineered from the MOVAhome Android app.
 - Cleaning mode (auto / scheduled / manual)
 - Delay cleaning (0-30 minutes)
 - Deodorizing spray duration (seconds)
-- Buttons: Manual Clean / Air Purification, Manual Deodorizing
+- Buttons: Manual Air Purification, Manual Deodorizing
 - Switches: soft stool mode, DND mode, child mode, key light, key tone, auto air purification, deodorizing auto spray, plus experimental controls for unknown integer properties
 - Diagnostic sensors for unknown properties, including live MQTT updates; an experimental text control is available for property 3.7
 
@@ -48,7 +48,8 @@ logger:
     custom_components.mova_litterbox: debug
 ```
 
-Restart Home Assistant after changing the logger configuration. The logs include the HTTP method, endpoint, sanitized request parameters/body, response status, duration, and sanitized JSON response. The integration discovers and connects to MQTT during setup, independently of DEBUG logging, and applies recognized device-property updates to Home Assistant entities as they arrive. The MQTT listener verifies the broker against the bundled MOVA/Dreame CA, checks the hostname, and never publishes. Certificate loading runs in Home Assistant's executor to avoid blocking its event loop. **Manual Clean / Air Purification** and **Manual Deodorizing** are momentary buttons; they are unavailable while the device reports a known active action, to avoid overlapping commands. Set deodorizing duration with **Deodorizing Spray Duration**. REST polling remains enabled every 60 seconds as a backup and for pet, visit, and consumable data that has not been observed on MQTT. During development, MQTT DEBUG logs include candidate and verified brokers, the exact subscription topic, message topic/QoS/retain/message ID/size, parsed property coordinates and mapped keys, event service/event/argument IDs, and raw payload. Payloads may contain personal data, including account/device identifiers or pet and visit details. Keep debug logs private, redact them before sharing, and disable debug logging after troubleshooting. Raw MQTT payload and topic logging must be removed or redacted before release. MQTT account credentials are never logged. The full device-list response is omitted from logs. Authorization headers are not logged. Passwords, tokens, account/device/pet identifiers, names, photos, serial numbers, and the serial-number and DND-schedule property values are redacted from HTTP diagnostics. Other HTTP response values (which may include visit or pet data) can still be personal.
+Restart Home Assistant after changing the logger configuration. The logs include the HTTP method, endpoint, sanitized request parameters/body, response status, duration, and sanitized JSON response. The integration discovers and connects to MQTT during setup, independently of DEBUG logging, and applies recognized device-property updates to Home Assistant entities as they arrive. The MQTT listener verifies the broker against the bundled MOVA/Dreame CA, checks the hostname, and never publishes. Certificate loading runs in Home Assistant's executor to avoid blocking its event loop. After a property write is accepted by the API, the integration updates the local entity state optimistically; MQTT or the regular 60-second REST poll reconciles it with device state. REST reads already in flight cannot overwrite a newer write or MQTT update. A device-side rejection that is not returned by the API may not be visible until MQTT or the next poll. **Manual Air Purification** and **Manual Deodorizing** are momentary buttons; they are unavailable while the device reports a known active action, to avoid overlapping commands. Set deodorizing duration with **Deodorizing Spray Duration**. REST polling remains enabled every 60 seconds as a backup and for pet, visit, and consumable data that has not been observed on MQTT. During development, MQTT DEBUG logs include candidate and verified brokers, the exact subscription topic, message topic/QoS/retain/message ID/size, parsed property coordinates and mapped keys, event service/event/argument IDs, and raw payload. Payloads may contain personal data, including account/device identifiers or pet and visit details. Keep debug logs private, redact them before sharing, and disable debug logging after troubleshooting. Raw MQTT payload and topic logging must be removed or redacted before release. MQTT account credentials are never logged. The full device-list response is omitted from logs. Authorization headers are not logged. Passwords, tokens, account/device/pet identifiers, names, photos, serial numbers, and the serial-number and DND-schedule property values are redacted from HTTP diagnostics. Other HTTP response values (which may include visit or pet data) can still be personal.
+Two diagnostic binary sensors distinguish separate connectivity signals: **MOVA MQTT Broker Connection** reports whether Home Assistant's MQTT listener is connected to the broker; its `last_message_received` attribute shows the last message on this device's topic. **MOVA Device Reachability** reports whether the last REST property probe received a device response. It turns off for MOVA's device timeout/offline results (`80001` or all property results `-4003`), turns on when property results indicate a response, and is unknown if the probe cannot determine device reachability. MQTT broker connectivity alone does not mean the litterbox is online, and a quiet device topic does not by itself mean it is disconnected.
 
 ## Installation
 
@@ -91,7 +92,7 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 
 | piid | Name          | Type | R/W | Values       |
 | ---- | ------------- | ---- | --- | ------------ |
-| 1    | Device status | int  | R   | 0 = idle     |
+| 1    | Device status | int  | R   | See observed values below |
 | 2    | Error code    | int  | R   | 0 = no error |
 | 5    | Timestamp     | int  | R   | Unix epoch   |
 | 6    | Unknown       | int  | R   |              |
@@ -113,38 +114,67 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 | 10   | Key tone                   | int    | RW  | 0 = off, 1 = on                     |
 | 11   | Delay cleaning             | int    | RW  | 0-30 minutes                        |
 | 12   | Unknown                    | int    | R   |                                     |
-| 13   | Manual Clean / Air Purification | int | RW | Momentary action |
+| 13   | Manual Air Purification    | int    | RW  | Momentary action                    |
 | 14   | Manual Deodorizing         | int    | RW  | Momentary action                    |
 | 15   | Auto air purification      | int    | RW  | 0 = off, 1 = on                     |
 | 16   | Deodorizing auto spray     | int    | RW  | 0 = off, 1 = on                     |
-| 17   | Unknown                    | int    | R   |                                     |
+| 17   | Air Purification Mode      | int    | R*  | 6 = quick, 18 = standard, 36 = long |
 | 18   | Deodorizing spray duration | int    | RW  | Seconds                             |
-| 19   | Unknown                    | int    | R   |                                     |
-| 20   | Hex config                 | hex    | R   |                                     |
+| 19   | DND Fresh Air              | int    | R*  | 0 = off, 1 = on (observed)          |
+| 20   | DND Fresh Air schedule     | hex    | R   | Observed; see format below          |
 
 ### Unknown Property Test Entities
 
-The integration exposes sensors named by service/property coordinates for the currently unknown properties: `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, `3.12`, `3.17`, and `3.19`. These show the raw values returned by REST and MQTT so changes caused by app actions can be observed.
+The integration exposes sensors named by service/property coordinates for unknown properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, and `3.12`. Property `3.17` is mapped to an **Air Purification Mode Test** select with options Quick, Standard, and Long, corresponding to observed values `6`, `18`, and `36`. Property `3.19` is mapped to **DND Fresh Air** instead of an unknown-property sensor.
 
-Experimental switches are provided for integer settings `3.2`, `3.12`, `3.17`, and `3.19`; they send `0` or `1`. Property `3.7` has an experimental text control that sends the entered value as a string. The API reference currently marks these properties read-only, so test writes may be rejected. A successful cloud response is checked for the device-level result code before Home Assistant reports success. Use these controls only for deliberate testing.
+Experimental switches are provided for integer properties `3.2`, `3.12`, and `3.19`; they send `0` or `1`. The `3.19` switch is named **DND Fresh Air Test**. The `3.17` select sends `6`, `18`, or `36` for Quick, Standard, or Long. These controls are intended to check whether the device accepts writes; writability is not confirmed. Property `3.7` has an experimental text control that sends the entered value as a string. Writes may be rejected. A successful cloud response is checked for the device-level result code before Home Assistant reports success. Use these controls only for deliberate testing. `R*` means the property remains read-only in the mapping until a test write is confirmed, despite the experimental switch or select.
 
 ### DND Schedule Encoding
 
-The DND schedule (piid 3.6) is a hex string. Each time slot is 5 bytes:
+The DND schedule (piid 3.6) and observed DND Fresh Air schedule (piid 3.20) are hex strings. Each time slot is 5 bytes:
 
 ```
-[start_hour] [start_min] [end_hour] [end_min] [enabled]
+[enabled] [start_hour] [start_min] [end_hour] [end_min]
 ```
 
-`enabled`: `FF` = on, `7F` = off. Multiple entries are concatenated.
+`enabled`: `FF` = on, `7F` = off. Multiple entries are concatenated. For example, `FF173B0901` means enabled from 23:59 to 09:01; `7F00000800` means disabled from 00:00 to 08:00.
 
-Example: `FF0600080CFF13000700FF16000100`
+This observed byte order differs from an earlier description that placed `enabled` last. The earlier example `FF0600080CFF13000700FF16000100` decodes consistently with the flag first: enabled 06:00-08:12, enabled 19:00-07:00, and enabled 22:00-01:00. With `enabled` last, its first hour would be `FF` (255), which is not a valid time.
 
-| Start | End   | Enabled |
-| ----- | ----- | ------- |
-| 06:00 | 08:12 | on      |
-| 19:00 | 07:00 | on      |
-| 22:00 | 01:00 | on      |
+Property `3.20` (`Hex Config`) has been observed as the DND Fresh Air schedule and uses the same five-byte slot layout, but this interpretation is based on device observations rather than a published API schema.
+
+The **DND Schedule** and **DND Fresh Air Schedule** sensors show decoded intervals (for example, `Enabled 14:03-22:38`) and retain the original value in the `raw_value` state attribute. Malformed slot data is shown as `Invalid schedule`, with the raw value and parse error available as attributes.
+
+For write testing, **DND Schedule Test** is a temporary text control for property `3.6`. Enter the complete schedule as concatenated five-byte hex intervals using the format above (for example, `FF0E031626`), not the human-readable sensor state. The control rejects malformed hex, flags, and time values, then sends the string with `set_properties` and requests a refresh. Preserve the current raw schedule before testing so it can be restored. A successful cloud response is not proof the device applied it; verify by reading the property back and checking the MOVA app. This control does not write property `3.20`.
+
+Observed schedule samples:
+
+| Property | Value | Interpretation |
+| -------- | ----- | -------------- |
+| `3.6` | `7F00000800` | Disabled, 00:00-08:00 |
+| `3.6` | `7F173B0901` | Disabled, 23:59-09:01 |
+| `3.6` | `FF173B0901` | Enabled, 23:59-09:01 |
+| `3.6` | `FF00000800` | Enabled, 00:00-08:00 |
+| `3.20` | `FF0E031200` | Enabled, 14:03-18:00 |
+| `3.20` | `FF0E03120A` | Enabled, 14:03-18:10 |
+| `3.20` | `FF0E031626` | Enabled, 14:03-22:38 |
+| `3.20` | `7F0E031626` | Disabled, 14:03-22:38 |
+
+Property `3.6` is marked writable in the observed property definitions, but acceptance of a schedule write has not been verified. Property `3.20` is marked read-only.
+
+### Observed App Actions and Unmapped Values
+
+The app exposes controls whose command/property definitions are not available in the API reference. The table records observed outcomes; it does not imply the integration can invoke these app-only commands.
+
+| App action or property | Observed device value | Current interpretation |
+| ---------------------- | --------------------- | ---------------------- |
+| Air Purification       | `3.13 = 1`            | Manual air purification; exposed as a button |
+| Level                  | `2.1 = 5`             | Device reports leveling; the command/property used by the app is unknown |
+| Empty                  | `2.1 = 3`             | Seen during an Empty action; exact status meaning and command are unconfirmed |
+| `2.1` status           | `0`, `1`, `2`, `5`, `7`, `17` | Idle, cleaning, cleaning pause, leveling, cleaning cancel, ventilating |
+| `3.17`                 | `6`, `18`, `36`        | Air purification quick, standard, long; test select exposed |
+| `3.19`                 | `0`, `1`               | DND Fresh Air off, on |
+| `3.20`                 | Hex schedule           | Observed DND Fresh Air schedule; see encoding above |
 
 ## API Documentation
 
@@ -152,7 +182,7 @@ For full REST API details including authentication, endpoints, and visit data fi
 
 ## Contributing
 
-Contributions welcome. The meaning and writability of properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, `3.12`, `3.17`, and `3.19` remain unconfirmed. If you identify what they control in the MOVAhome app, please open an issue or PR.
+Contributions welcome. The meanings of properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, and `3.12`, and the writability of experimental properties, remain unconfirmed. If you identify what they control in the MOVAhome app, please open an issue or PR.
 
 ## Disclaimer
 

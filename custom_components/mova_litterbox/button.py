@@ -20,7 +20,7 @@ async def async_setup_entry(
     did = entry.data[CONF_DID]
     async_add_entities(
         [
-            MovaManualCleanAirPurificationButton(coordinator, did),
+            MovaManualAirPurificationButton(coordinator, did),
             MovaManualDeodorizingButton(coordinator, did),
         ]
     )
@@ -59,13 +59,13 @@ class MovaMomentaryPropertyButton(MovaBaseEntity, ButtonEntity):
             raise HomeAssistantError(f"Failed to start {self.name}: {err}") from err
 
 
-class MovaManualCleanAirPurificationButton(MovaMomentaryPropertyButton):
+class MovaManualAirPurificationButton(MovaMomentaryPropertyButton):
     def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
         super().__init__(
             coordinator,
             did,
-            "manual_clean_air_purification",
-            "Manual Clean / Air Purification",
+            "manual_air_purification",
+            "Manual Air Purification",
             3,
             13,
             "mdi:air-purifier",

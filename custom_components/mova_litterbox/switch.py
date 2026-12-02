@@ -69,19 +69,17 @@ class MovaSettingSwitch(MovaBaseEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         del kwargs
         try:
-            await self.coordinator.client.set_property(self._siid, self._piid, 1)
+            await self.coordinator.async_set_property(self._siid, self._piid, 1)
         except MovaAuthError as err:
             raise HomeAssistantError(f"Authentication failed while turning on {self.name}: {err}") from err
         except MovaApiError as err:
             raise HomeAssistantError(f"Failed to turn on {self.name}: {err}") from err
-        await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         del kwargs
         try:
-            await self.coordinator.client.set_property(self._siid, self._piid, 0)
+            await self.coordinator.async_set_property(self._siid, self._piid, 0)
         except MovaAuthError as err:
             raise HomeAssistantError(f"Authentication failed while turning off {self.name}: {err}") from err
         except MovaApiError as err:
             raise HomeAssistantError(f"Failed to turn off {self.name}: {err}") from err
-        await self.coordinator.async_request_refresh()
