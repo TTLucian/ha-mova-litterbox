@@ -21,15 +21,19 @@ Reverse-engineered from the MOVAhome Android app.
 - Per-pet: visit count (today + yesterday), weight (from scale), last visit details
 - Pet photos as entity pictures
 - Consumable remaining days
-- Device status and error code
+- Device status, error code, and human-readable device time
 - Firmware version, serial number
+- MQTT broker connection and MOVA device reachability diagnostics
 
 **Controls:**
 
 - Cleaning mode (auto / scheduled / manual)
+- Air Purification Mode select (quick / standard / long)
 - Delay cleaning (0-30 minutes)
 - Deodorizing spray duration (seconds)
 - Buttons: Manual Air Purification, Manual Deodorizing
+- DND and DND Fresh Air schedule interval/time/enabled controls
+- Experimental manual MIoT action service for testing candidate service/action IDs
 - Switches: soft stool mode, DND mode, child mode, key light, key tone, auto air purification, deodorizing auto spray, plus experimental controls for unknown integer properties
 - Diagnostic sensors for unknown properties, including live MQTT updates; an experimental text control is available for property 3.7
 
@@ -57,7 +61,7 @@ Two diagnostic binary sensors distinguish separate connectivity signals: **MOVA 
 
 1. Open HACS in Home Assistant
 2. Click the three dots in the top right > Custom repositories
-3. Add `https://github.com/knowald/mova-litterbox` as an Integration
+3. Add `https://github.com/knowald/ha-mova-litterbox` as an Integration
 4. Install "MOVA Smart Litter Box"
 5. Restart Home Assistant
 
@@ -90,14 +94,14 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 
 ### Service 2: Device Status
 
-| piid | Name          | Type | R/W | Values       |
-| ---- | ------------- | ---- | --- | ------------ |
-| 1    | Device status | int  | R   | See observed values below |
+| piid | Name          | Type | R/W | Values |
+| ---- | ------------- | ---- | --- | ------ |
+| 1    | Device status | int  | R   | 0 = idle; 1 = cleaning; 2 = cleaning pause; 3 = unconfirmed (seen during Empty); 5 = leveling; 7 = cleaning cancel; 17 = ventilating |
 | 2    | Error code    | int  | R   | 0 = no error |
-| 5    | Timestamp     | int  | R   | Unix epoch   |
-| 6    | Unknown       | int  | R   |              |
-| 9    | Unknown       | int  | R   |              |
-| 10   | Unknown       | int  | R   |              |
+| 5    | Device time   | int  | R   | Unix epoch; exposed as a UTC timestamp sensor, with the raw value in `raw_timestamp` |
+| 6    | Unknown       | int  | R   |        |
+| 9    | Unknown       | int  | R   |        |
+| 10   | Unknown       | int  | R   |        |
 
 ### Service 3: Settings
 
@@ -118,16 +122,16 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 | 14   | Manual Deodorizing         | int    | RW  | Momentary action                    |
 | 15   | Auto air purification      | int    | RW  | 0 = off, 1 = on                     |
 | 16   | Deodorizing auto spray     | int    | RW  | 0 = off, 1 = on                     |
-| 17   | Air Purification Mode      | int    | R*  | 6 = quick, 18 = standard, 36 = long |
+| 17   | Air Purification Mode      | int    | RW  | 6 = quick, 18 = standard, 36 = long |
 | 18   | Deodorizing spray duration | int    | RW  | Seconds                             |
 | 19   | DND Fresh Air              | int    | R*  | 0 = off, 1 = on (observed)          |
-| 20   | DND Fresh Air schedule     | hex    | R   | Observed; see format below          |
+| 20   | DND Fresh Air schedule     | hex    | R*  | Observed; see format below          |
 
-### Unknown Property Test Entities
+### Diagnostic and Experimental Property Controls
 
-The integration exposes sensors named by service/property coordinates for unknown properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, and `3.12`. Property `3.17` is mapped to an **Air Purification Mode Test** select with options Quick, Standard, and Long, corresponding to observed values `6`, `18`, and `36`. Property `3.19` is mapped to **DND Fresh Air** instead of an unknown-property sensor.
+The integration exposes sensors named by service/property coordinates for unknown properties `2.6`, `2.9`, `2.10`, `3.2`, `3.7`, and `3.12`. **Air Purification Mode** (`3.17`) is a writable select with Quick, Standard, and Long options, corresponding to values `6`, `18`, and `36`. Property `3.19` is mapped to **DND Fresh Air** instead of an unknown-property sensor.
 
-Experimental switches are provided for integer properties `3.2`, `3.12`, and `3.19`; they send `0` or `1`. The `3.19` switch is named **DND Fresh Air Test**. The `3.17` select sends `6`, `18`, or `36` for Quick, Standard, or Long. These controls are intended to check whether the device accepts writes; writability is not confirmed. Property `3.7` has an experimental text control that sends the entered value as a string. Writes may be rejected. A successful cloud response is checked for the device-level result code before Home Assistant reports success. Use these controls only for deliberate testing. `R*` means the property remains read-only in the mapping until a test write is confirmed, despite the experimental switch or select.
+Experimental switches are provided for integer properties `3.2`, `3.12`, and `3.19`; they send `0` or `1`. The `3.19` switch is named **DND Fresh Air Test**. Property `3.20` also has experimental schedule controls because its write acceptance has not been verified. Property `3.7` has an experimental text control that sends the entered value as a string. Writes may be rejected; successful cloud responses are checked for device-level result codes. `R*` means an experimental write control exists, but device acceptance is not confirmed.
 
 ### DND Schedule Encoding
 
@@ -141,11 +145,11 @@ The DND schedule (piid 3.6) and observed DND Fresh Air schedule (piid 3.20) are 
 
 This observed byte order differs from an earlier description that placed `enabled` last. The earlier example `FF0600080CFF13000700FF16000100` decodes consistently with the flag first: enabled 06:00-08:12, enabled 19:00-07:00, and enabled 22:00-01:00. With `enabled` last, its first hour would be `FF` (255), which is not a valid time.
 
-Property `3.20` (`Hex Config`) has been observed as the DND Fresh Air schedule and uses the same five-byte slot layout, but this interpretation is based on device observations rather than a published API schema.
+Property `3.20` (**DND Fresh Air Schedule**) has been observed as the DND Fresh Air schedule and uses the same five-byte slot layout, but this interpretation is based on device observations rather than a published API schema.
 
-The **DND Schedule** and **DND Fresh Air Schedule** sensors show decoded intervals (for example, `Enabled 14:03-22:38`) and retain the original value in the `raw_value` state attribute. Malformed slot data is shown as `Invalid schedule`, with the raw value and parse error available as attributes.
+The **DND Schedule** and **DND Fresh Air Schedule** sensors show decoded intervals (for example, `Enabled 14:03-22:38`) and retain the original value in the `raw_value` state attribute. Each schedule has an interval selector, start/end Time entities, and an enabled switch. Editing a selected interval preserves every other interval in the raw schedule. These interval switches affect the selected schedule slot only; **Do Not Disturb** (`3.5`) independently enables or disables the DND feature. Malformed slot data is shown as `Invalid schedule`, with the raw value and parse error available as attributes.
 
-For write testing, **DND Schedule Test** is a temporary text control for property `3.6`. Enter the complete schedule as concatenated five-byte hex intervals using the format above (for example, `FF0E031626`), not the human-readable sensor state. The control rejects malformed hex, flags, and time values, then sends the string with `set_properties` and requests a refresh. Preserve the current raw schedule before testing so it can be restored. A successful cloud response is not proof the device applied it; verify by reading the property back and checking the MOVA app. This control does not write property `3.20`.
+**DND Schedule Raw Hex** and **DND Fresh Air Schedule Raw Hex (Test)** provide advanced raw editors for properties `3.6` and `3.20`. Use these to add/remove intervals; the structured controls edit existing slots. Inputs are validated before sending. A successful cloud response alone does not prove a schedule was applied; verify the values in the schedule sensors and MOVA app. Property `3.6` writes have been confirmed; property `3.20` writes remain experimental.
 
 Observed schedule samples:
 
@@ -160,7 +164,7 @@ Observed schedule samples:
 | `3.20` | `FF0E031626` | Enabled, 14:03-22:38 |
 | `3.20` | `7F0E031626` | Disabled, 14:03-22:38 |
 
-Property `3.6` is marked writable in the observed property definitions, but acceptance of a schedule write has not been verified. Property `3.20` is marked read-only.
+Property `3.6` is writable and its test write has been confirmed. Property `3.20` is still marked read-only in the property map; its editor is experimental.
 
 ### Observed App Actions and Unmapped Values
 
@@ -172,9 +176,37 @@ The app exposes controls whose command/property definitions are not available in
 | Level                  | `2.1 = 5`             | Device reports leveling; the command/property used by the app is unknown |
 | Empty                  | `2.1 = 3`             | Seen during an Empty action; exact status meaning and command are unconfirmed |
 | `2.1` status           | `0`, `1`, `2`, `5`, `7`, `17` | Idle, cleaning, cleaning pause, leveling, cleaning cancel, ventilating |
-| `3.17`                 | `6`, `18`, `36`        | Air purification quick, standard, long; test select exposed |
+| `3.17`                 | `6`, `18`, `36`        | Air purification quick, standard, long; writable select exposed |
 | `3.19`                 | `0`, `1`               | DND Fresh Air off, on |
 | `3.20`                 | Hex schedule           | Observed DND Fresh Air schedule; see encoding above |
+
+### Experimental MIoT Action Service
+
+The `mova_litterbox.send_miot_action` service is a manual developer tool for testing a candidate MIoT action request. It sends `method: action` with `params: {did, siid, aiid, in}` where `in` is the ordered `arguments` list. `siid` and `aiid` must be positive integers; `arguments` must be a list whose value types and order depend on the action. This envelope is an educated guess for MOVA's cloud endpoint; the correct action IDs and argument schemas for Clean, Empty, and Level are still unknown. No named buttons for those actions are exposed.
+
+The action service IDs and argument schemas for all three app actions are unknown. A weak hypothesis is that their service ID (`siid`) could be `2`, because service 2 contains device-status properties. That is not evidence that service 2 exposes these actions. No action IDs (`aiid`) can be inferred from the status values.
+
+| App action | `siid` candidate (integer) | `aiid` (integer) | `arguments` (ordered list) |
+| ---------- | -------------------------- | ---------------- | -------------------------- |
+| Clean      | unknown (`2` is a weak hypothesis) | unknown | unknown |
+| Empty      | unknown (`2` is a weak hypothesis) | unknown | unknown |
+| Level      | unknown (`2` is a weak hypothesis) | unknown | unknown |
+
+This is the service-call shape for each action; replace every `UNKNOWN` with verified values before calling it:
+
+```yaml
+action: mova_litterbox.send_miot_action
+data:
+  entity_id: sensor.litter_box_bedroom_device_status
+  siid: UNKNOWN
+  aiid: UNKNOWN
+  arguments: UNKNOWN
+  confirm: true
+```
+
+The example is intentionally not executable as written. In particular, observed device status values (`2.1 = 3` for Empty and `2.1 = 5` for Level) are not command parameters, and the observed `4.8` MQTT item is an event ID—not a verified action ID. Do not treat either as an action ID or automate guessed actions.
+
+The service requires `confirm: true`, targets the device through one of its entity IDs, and is serialized with the integration's other momentary actions. Test manually with the litter box clear and the cat away from it. Check the sanitized API request/response logs; a successful API acknowledgement does not prove that the action performed the intended behavior.
 
 ## API Documentation
 

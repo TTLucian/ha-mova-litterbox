@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -20,6 +21,7 @@ from .const import (
 )
 from .coordinator import MovaLitterboxCoordinator
 from .entity import MovaBaseEntity
+from .schedule import format_schedule
 
 
 async def async_setup_entry(
@@ -42,7 +44,7 @@ async def async_setup_entry(
     entities.append(MovaSerialNumberSensor(coordinator, did))
     entities.append(MovaTimestampSensor(coordinator, did))
     entities.append(MovaDndScheduleSensor(coordinator, did))
-    entities.append(MovaHexConfigSensor(coordinator, did))
+    entities.append(MovaDndFreshAirScheduleSensor(coordinator, did))
     entities.extend(
         MovaUnknownPropertySensor(coordinator, did, siid, piid)
         for siid, piid in UNKNOWN_PROPERTY_COORDINATES
@@ -182,14 +184,28 @@ class MovaSerialNumberSensor(MovaBaseSensor):
 class MovaTimestampSensor(MovaBaseSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:clock-outline"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
-        super().__init__(coordinator, did, "device_timestamp", "Device Timestamp")
+        super().__init__(coordinator, did, "device_time", "Device Time")
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> datetime | None:
         props = self.coordinator.data.get("properties", {})
-        return props.get((2, 5))
+        value = props.get((2, 5))
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return datetime.fromtimestamp(value, tz=timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        value = self.coordinator.data.get("properties", {}).get((2, 5))
+        if value is None:
+            return {}
+        return {"raw_timestamp": value}
 
 
 class MovaUnknownPropertySensor(MovaBaseSensor):
@@ -218,38 +234,6 @@ class MovaUnknownPropertySensor(MovaBaseSensor):
         return str(value)
 
 
-def _format_schedule(value: Any) -> tuple[str | None, str | None]:
-    if not isinstance(value, str):
-        return None, "Schedule value is not a hex string"
-    if not value:
-        return "No intervals", None
-    if len(value) % 10:
-        return None, "Schedule hex must contain complete five-byte intervals"
-    if any(character not in "0123456789abcdefABCDEF" for character in value):
-        return None, "Schedule contains non-hex characters"
-
-    intervals: list[str] = []
-    for offset in range(0, len(value), 10):
-        slot = value[offset : offset + 10]
-        enabled_flag = slot[0:2].upper()
-        if enabled_flag not in {"FF", "7F"}:
-            return None, f"Unsupported enabled flag {enabled_flag}"
-        start_hour, start_minute, end_hour, end_minute = (
-            int(slot[index : index + 2], 16) for index in (2, 4, 6, 8)
-        )
-        if start_hour > 23 or end_hour > 23:
-            return None, "Schedule hour must be between 00 and 23"
-        if start_minute > 59 or end_minute > 59:
-            return None, "Schedule minute must be between 00 and 59"
-
-        state = "Enabled" if enabled_flag == "FF" else "Disabled"
-        intervals.append(
-            f"{state} {start_hour:02d}:{start_minute:02d}-"
-            f"{end_hour:02d}:{end_minute:02d}"
-        )
-    return "; ".join(intervals), None
-
-
 class MovaScheduleSensor(MovaBaseSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:calendar-clock"
@@ -264,7 +248,7 @@ class MovaScheduleSensor(MovaBaseSensor):
         value = self._raw_value()
         if value is None:
             return None
-        formatted, error = _format_schedule(value)
+        formatted, error = format_schedule(value)
         return "Invalid schedule" if error is not None else formatted
 
     @property
@@ -272,7 +256,7 @@ class MovaScheduleSensor(MovaBaseSensor):
         value = self._raw_value()
         if value is None:
             return {}
-        _, error = _format_schedule(value)
+        _, error = format_schedule(value)
         attributes: dict[str, Any] = {"raw_value": value}
         if error is not None:
             attributes["schedule_parse_error"] = error
@@ -286,11 +270,13 @@ class MovaDndScheduleSensor(MovaScheduleSensor):
         super().__init__(coordinator, did, "dnd_schedule", "DND Schedule")
 
 
-class MovaHexConfigSensor(MovaScheduleSensor):
+class MovaDndFreshAirScheduleSensor(MovaScheduleSensor):
     _schedule_property = (3, 20)
 
     def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
-        super().__init__(coordinator, did, "hex_config", "DND Fresh Air Schedule")
+        super().__init__(
+            coordinator, did, "dnd_fresh_air_schedule", "DND Fresh Air Schedule"
+        )
 
 
 class MovaPetVisitCountSensor(MovaBaseSensor):

@@ -14,6 +14,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import MovaLitterboxCoordinator
+from .services import async_register_services, async_remove_services_if_unused
 
 type MovaConfigEntry = ConfigEntry[MovaLitterboxCoordinator]
 
@@ -57,6 +58,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MovaConfigEntry) -> bool
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.start_mqtt_client()
+    await async_register_services(hass)
     return True
 
 
@@ -64,4 +66,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: MovaConfigEntry) -> boo
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         await entry.runtime_data.async_shutdown()
+        async_remove_services_if_unused(hass, entry.entry_id)
     return unload_ok

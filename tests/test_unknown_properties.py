@@ -8,11 +8,12 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.mova_litterbox.api import MovaApiClient, MovaApiError
 from custom_components.mova_litterbox.const import UNKNOWN_PROPERTY_COORDINATES
-from custom_components.mova_litterbox.select import MovaAirPurificationModeTestSelect
+from custom_components.mova_litterbox.schedule import SCHEDULE_DEFINITIONS
+from custom_components.mova_litterbox.select import MovaAirPurificationModeSelect
 from custom_components.mova_litterbox.sensor import MovaUnknownPropertySensor
 from custom_components.mova_litterbox.switch import MovaSettingSwitch
 from custom_components.mova_litterbox.text import (
-    MovaDndScheduleTestText,
+    MovaScheduleRawText,
     MovaUnknownPropertyText,
 )
 
@@ -70,14 +71,12 @@ class UnknownPropertyTests(unittest.TestCase):
         coordinator = MagicMock()
         coordinator.data = {"properties": {(3, 17): 18}}
         coordinator.async_set_property = AsyncMock()
-        select = MovaAirPurificationModeTestSelect(coordinator, "device-id")
+        select = MovaAirPurificationModeSelect(coordinator, "device-id")
 
         self.assertEqual(select.current_option, "Standard")
         self.assertEqual(select.options, ["Quick", "Standard", "Long"])
-        self.assertEqual(select._attr_name, "Air Purification Mode Test")
-        self.assertEqual(
-            select._attr_unique_id, "device-id_air_purification_mode_test"
-        )
+        self.assertEqual(select._attr_name, "Air Purification Mode")
+        self.assertEqual(select._attr_unique_id, "device-id_air_purification_mode")
         self.assertEqual(select._attr_icon, "mdi:air-purifier")
 
         asyncio.run(select.async_select_option("Long"))
@@ -87,7 +86,7 @@ class UnknownPropertyTests(unittest.TestCase):
     def test_air_purification_mode_test_select_rejects_unknown_option(self) -> None:
         coordinator = MagicMock()
         coordinator.async_set_property = AsyncMock()
-        select = MovaAirPurificationModeTestSelect(coordinator, "device-id")
+        select = MovaAirPurificationModeSelect(coordinator, "device-id")
 
         with self.assertRaisesRegex(HomeAssistantError, "Unsupported"):
             asyncio.run(select.async_select_option("Turbo"))
@@ -109,11 +108,13 @@ class UnknownPropertyTests(unittest.TestCase):
         coordinator = MagicMock()
         coordinator.async_set_property = AsyncMock()
         coordinator.data = {"properties": {(3, 6): "FF00000800"}}
-        entity = MovaDndScheduleTestText(coordinator, "device-id")
+        entity = MovaScheduleRawText(
+            coordinator, "device-id", SCHEDULE_DEFINITIONS[0]
+        )
 
         self.assertEqual(entity.native_value, "FF00000800")
-        self.assertEqual(entity._attr_name, "DND Schedule Test")
-        self.assertEqual(entity._attr_unique_id, "device-id_dnd_schedule_test")
+        self.assertEqual(entity._attr_name, "DND Schedule Raw Hex")
+        self.assertEqual(entity._attr_unique_id, "device-id_dnd_schedule_raw_hex")
         asyncio.run(entity.async_set_value("FF0E0316267F00000800"))
 
         coordinator.async_set_property.assert_awaited_once_with(
@@ -133,10 +134,12 @@ class UnknownPropertyTests(unittest.TestCase):
             with self.subTest(value=value):
                 coordinator = MagicMock()
                 coordinator.async_set_property = AsyncMock()
-                entity = MovaDndScheduleTestText(coordinator, "device-id")
+                entity = MovaScheduleRawText(
+                    coordinator, "device-id", SCHEDULE_DEFINITIONS[0]
+                )
 
                 with self.assertRaisesRegex(
-                    HomeAssistantError, "Invalid DND schedule"
+                    HomeAssistantError, "Invalid schedule"
                 ):
                     asyncio.run(entity.async_set_value(value))
 

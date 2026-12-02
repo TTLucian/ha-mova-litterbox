@@ -52,6 +52,7 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._action_seen_active = False
         self._action_request_started: float | None = None
         self._property_update_generation: dict[tuple[int, int], int] = {}
+        self._selected_schedule_slots: dict[tuple[int, int], int] = {}
         self._mqtt_connected: bool | None = None
         self._mqtt_last_message: datetime | None = None
         self._device_reachable: bool | None = None
@@ -168,6 +169,26 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._mqtt_connected = connected
         self.async_update_listeners()
 
+    def selected_schedule_slot(
+        self, coordinate: tuple[int, int], slot_count: int
+    ) -> int:
+        if slot_count <= 0:
+            return 0
+        index = self._selected_schedule_slots.get(coordinate, 0)
+        index = min(max(index, 0), slot_count - 1)
+        self._selected_schedule_slots[coordinate] = index
+        return index
+
+    def async_select_schedule_slot(
+        self, coordinate: tuple[int, int], index: int
+    ) -> None:
+        if index < 0:
+            raise HomeAssistantError("Schedule interval index cannot be negative")
+        if self._selected_schedule_slots.get(coordinate, 0) == index:
+            return
+        self._selected_schedule_slots[coordinate] = index
+        self.async_update_listeners()
+
     def async_record_mqtt_message(self) -> None:
         """Record an inbound message from the configured device topic."""
         self._mqtt_last_message = datetime.now(tz=timezone.utc)
@@ -264,6 +285,29 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise HomeAssistantError(
                 "The MOVA command outcome is unknown; action buttons will remain "
+                "unavailable until device status confirms idle or an idle refresh "
+                "clears the timeout"
+            ) from err
+
+    async def async_run_miot_action(
+        self, siid: int, aiid: int, arguments: list[Any]
+    ) -> None:
+        """Send an experimental MIoT action and serialize it with other actions."""
+        if self.device_action_in_progress:
+            raise HomeAssistantError("A MOVA device action is already in progress")
+
+        self._action_request_pending = True
+        self._action_seen_active = False
+        self._action_request_started = monotonic()
+        self.async_update_listeners()
+        try:
+            await self.client.send_action(siid, aiid, arguments)
+        except MovaApiError:
+            self._clear_pending_action()
+            raise
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise HomeAssistantError(
+                "The MOVA action outcome is unknown; action controls will remain "
                 "unavailable until device status confirms idle or an idle refresh "
                 "clears the timeout"
             ) from err

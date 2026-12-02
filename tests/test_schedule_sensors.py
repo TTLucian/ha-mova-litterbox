@@ -1,21 +1,26 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 from custom_components.mova_litterbox.sensor import (
+    MovaDndFreshAirScheduleSensor,
     MovaDndScheduleSensor,
-    MovaHexConfigSensor,
+    MovaTimestampSensor,
 )
 
 
 class ScheduleSensorTests(unittest.TestCase):
-    def test_hex_config_formats_schedule_and_preserves_raw_value(self) -> None:
+    def test_fresh_air_schedule_formats_and_preserves_raw_value(self) -> None:
         coordinator = MagicMock()
         coordinator.data = {"properties": {(3, 20): "FF0E031626"}}
-        sensor = MovaHexConfigSensor(coordinator, "device-id")
+        sensor = MovaDndFreshAirScheduleSensor(coordinator, "device-id")
 
         self.assertEqual(sensor.native_value, "Enabled 14:03-22:38")
         self.assertEqual(sensor.extra_state_attributes, {"raw_value": "FF0E031626"})
         self.assertEqual(sensor._attr_name, "DND Fresh Air Schedule")
+        self.assertEqual(
+            sensor._attr_unique_id, "device-id_dnd_fresh_air_schedule"
+        )
 
     def test_dnd_schedule_formats_multiple_enabled_and_disabled_slots(self) -> None:
         coordinator = MagicMock()
@@ -42,6 +47,17 @@ class ScheduleSensorTests(unittest.TestCase):
                 ),
             },
         )
+
+    def test_device_timestamp_is_human_readable_and_keeps_raw_value(self) -> None:
+        coordinator = MagicMock()
+        coordinator.data = {"properties": {(2, 5): 1796222463}}
+        sensor = MovaTimestampSensor(coordinator, "device-id")
+
+        self.assertEqual(
+            sensor.native_value,
+            datetime(2026, 12, 2, 14, 41, 3, tzinfo=timezone.utc),
+        )
+        self.assertEqual(sensor.extra_state_attributes, {"raw_timestamp": 1796222463})
 
 
 if __name__ == "__main__":

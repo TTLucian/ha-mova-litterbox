@@ -680,6 +680,78 @@ class MovaApiClient:
                 )
         return result
 
+    async def send_action(
+        self, siid: int, aiid: int, arguments: list[Any]
+    ) -> dict[str, Any]:
+        """Send an experimental MIoT action request.
+
+        The action request envelope follows the MIoT ``action`` shape, but
+        action identifiers and argument schemas are device-specific.
+        """
+        request_id = self._next_request_id()
+        body = {
+            "data": {
+                "did": self._did,
+                "from": "",
+                "id": request_id,
+                "method": "action",
+                "params": {
+                    "did": self._did,
+                    "siid": siid,
+                    "aiid": aiid,
+                    "in": arguments,
+                },
+            },
+            "did": self._did,
+            "id": request_id,
+            "timestamp": self._timestamp(),
+        }
+        result = await self._post(ENDPOINT_SEND_COMMAND, body)
+        response_code = result.get("code")
+        if response_code is not None and response_code != 0:
+            raise MovaApiError(
+                f"Action {siid}.{aiid} failed with response code {response_code!r}"
+            )
+
+        result_data = result.get("data", result)
+        if isinstance(result_data, dict):
+            action_result = result_data.get("result")
+        elif isinstance(result_data, list):
+            action_result = result_data
+        else:
+            action_result = None
+
+        if isinstance(action_result, dict):
+            matching_results = [action_result]
+        elif isinstance(action_result, list):
+            matching_results = [
+                item
+                for item in action_result
+                if isinstance(item, dict)
+                and item.get("siid") == siid
+                and item.get("aiid") == aiid
+            ]
+            if not matching_results and len(action_result) == 1:
+                only_result = action_result[0]
+                if isinstance(only_result, dict) and "code" in only_result:
+                    matching_results = [only_result]
+        else:
+            matching_results = []
+
+        if not matching_results:
+            raise MovaApiError(
+                f"Action {siid}.{aiid} returned no result acknowledgement"
+            )
+
+        for item in matching_results:
+            code = item.get("code")
+            if code != 0:
+                raise MovaApiError(
+                    f"Device rejected action {siid}.{aiid} "
+                    f"with result code {code!r}"
+                )
+        return result
+
     async def get_visit_summary(
         self, date: str, timezone: str
     ) -> dict[str, Any]:

@@ -62,6 +62,11 @@ SCAN_INTERVAL_SECONDS = 60
 
 DEVICE_STATUS_MAP = {
     0: "idle",
+    1: "cleaning",
+    2: "cleaning pause",
+    5: "leveling",
+    7: "cleaning cancel",
+    17: "ventilating",
 }
 
 ERROR_CODE_MAP = {
@@ -88,6 +93,7 @@ PLATFORMS = [
     Platform.SELECT,
     Platform.NUMBER,
     Platform.TEXT,
+    Platform.TIME,
 ]
 
 # MIoT property definitions: (siid, piid) -> (key, description, writable)
@@ -122,10 +128,10 @@ PROPERTY_DEFINITIONS = {
     (3, 14): ("manual_deodorizing", "Manual Deodorizing", True),
     (3, 15): ("auto_air_purification", "Auto Air Purification", True),
     (3, 16): ("deodorizing_auto_spray", "Deodorizing Auto Spray", True),
-    (3, 17): ("air_purification_mode", "Air Purification Mode", False),
+    (3, 17): ("air_purification_mode", "Air Purification Mode", True),
     (3, 18): ("deodorizing_spray_duration", "Deodorizing Spray Duration", True),
     (3, 19): ("dnd_fresh_air", "DND Fresh Air", False),
-    (3, 20): ("hex_config", "Hex Config", False),
+    (3, 20): ("dnd_fresh_air_schedule", "DND Fresh Air Schedule", False),
 }
 
 READABLE_PROPERTIES = list(PROPERTY_DEFINITIONS.keys())

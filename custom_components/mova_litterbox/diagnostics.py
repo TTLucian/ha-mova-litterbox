@@ -43,6 +43,7 @@ DEVICE_INFO_TO_REDACT = {
 REDACTED_PROPERTY_IDS = {
     (1, 5),  # Serial number
     (3, 6),  # Do Not Disturb schedule
+    (3, 20),  # DND Fresh Air schedule
 }
 
 

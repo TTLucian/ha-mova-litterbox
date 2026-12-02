@@ -11,6 +11,8 @@ from .api import MovaApiError, MovaAuthError
 from .const import CLEANING_MODES, CONF_DID
 from .coordinator import MovaLitterboxCoordinator
 from .entity import MovaBaseEntity
+from .schedule import SCHEDULE_DEFINITIONS, ScheduleDefinition
+from .schedule_entity import MovaScheduleEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,7 +40,11 @@ async def async_setup_entry(
     async_add_entities(
         [
             MovaCleaningModeSelect(coordinator, did),
-            MovaAirPurificationModeTestSelect(coordinator, did),
+            MovaAirPurificationModeSelect(coordinator, did),
+            *(
+                MovaScheduleSlotSelect(coordinator, did, definition)
+                for definition in SCHEDULE_DEFINITIONS
+            ),
         ]
     )
 
@@ -75,8 +81,7 @@ class MovaCleaningModeSelect(MovaBaseEntity, SelectEntity):
             raise HomeAssistantError(f"Failed to set cleaning mode: {err}") from err
 
 
-class MovaAirPurificationModeTestSelect(MovaBaseEntity, SelectEntity):
-    _attr_entity_category = EntityCategory.CONFIG
+class MovaAirPurificationModeSelect(MovaBaseEntity, SelectEntity):
     _attr_icon = "mdi:air-purifier"
 
     def __init__(
@@ -87,8 +92,8 @@ class MovaAirPurificationModeTestSelect(MovaBaseEntity, SelectEntity):
         super().__init__(
             coordinator,
             did,
-            "air_purification_mode_test",
-            "Air Purification Mode Test",
+            "air_purification_mode",
+            "Air Purification Mode",
         )
         self._attr_options = list(AIR_PURIFICATION_MODES)
 
@@ -108,9 +113,56 @@ class MovaAirPurificationModeTestSelect(MovaBaseEntity, SelectEntity):
             await self.coordinator.async_set_property(3, 17, value)
         except MovaAuthError as err:
             raise HomeAssistantError(
-                f"Authentication failed while testing air purification mode: {err}"
+                f"Authentication failed while setting air purification mode: {err}"
             ) from err
         except MovaApiError as err:
             raise HomeAssistantError(
-                f"Failed to test air purification mode: {err}"
+                f"Failed to set air purification mode: {err}"
             ) from err
+
+
+class MovaScheduleSlotSelect(MovaScheduleEntity, SelectEntity):
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:format-list-numbered"
+
+    def __init__(
+        self,
+        coordinator: MovaLitterboxCoordinator,
+        did: str,
+        definition: ScheduleDefinition,
+    ) -> None:
+        super().__init__(
+            coordinator,
+            did,
+            definition,
+            f"{definition.key}_interval",
+            f"{definition.name} Interval",
+        )
+
+    @property
+    def options(self) -> list[str]:
+        intervals = self._schedule_intervals()
+        if not intervals:
+            return []
+        return [f"Interval {index + 1}" for index in range(len(intervals))]
+
+    @property
+    def current_option(self) -> str | None:
+        options = self.options
+        if not options:
+            return None
+        index = self.coordinator.selected_schedule_slot(
+            self._schedule_definition.coordinate, len(options)
+        )
+        return options[index]
+
+    async def async_select_option(self, option: str) -> None:
+        try:
+            index = self.options.index(option)
+        except ValueError as err:
+            raise HomeAssistantError(
+                f"Invalid interval for {self._schedule_definition.name}: {option}"
+            ) from err
+        self.coordinator.async_select_schedule_slot(
+            self._schedule_definition.coordinate, index
+        )

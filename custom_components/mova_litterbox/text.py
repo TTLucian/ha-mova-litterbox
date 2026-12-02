@@ -9,6 +9,7 @@ from .api import MovaApiError, MovaAuthError
 from .const import CONF_DID, EXPERIMENTAL_TEXT_PROPERTIES
 from .coordinator import MovaLitterboxCoordinator
 from .entity import MovaBaseEntity
+from .schedule import SCHEDULE_DEFINITIONS, ScheduleDefinition, schedule_value_error
 
 
 async def async_setup_entry(
@@ -23,7 +24,10 @@ async def async_setup_entry(
         MovaUnknownPropertyText(coordinator, did, siid, piid)
         for siid, piid in EXPERIMENTAL_TEXT_PROPERTIES
     ]
-    entities.append(MovaDndScheduleTestText(coordinator, did))
+    entities.extend(
+        MovaScheduleRawText(coordinator, did, definition)
+        for definition in SCHEDULE_DEFINITIONS
+    )
     async_add_entities(entities)
 
 
@@ -69,39 +73,25 @@ class MovaUnknownPropertyText(MovaBaseEntity, TextEntity):
             ) from err
 
 
-class MovaDndScheduleTestText(MovaUnknownPropertyText):
+class MovaScheduleRawText(MovaUnknownPropertyText):
     _attr_icon = "mdi:calendar-clock"
 
-    def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
-        super().__init__(coordinator, did, 3, 6)
-        self._attr_unique_id = f"{did}_dnd_schedule_test"
-        self._attr_name = "DND Schedule Test"
+    def __init__(
+        self,
+        coordinator: MovaLitterboxCoordinator,
+        did: str,
+        definition: ScheduleDefinition,
+    ) -> None:
+        super().__init__(
+            coordinator, did, definition.siid, definition.piid
+        )
+        suffix = "_test" if definition.experimental else ""
+        test_label = " Test" if definition.experimental else ""
+        self._attr_unique_id = f"{did}_{definition.key}_raw_hex{suffix}"
+        self._attr_name = f"{definition.name} Raw Hex{test_label}"
 
     async def async_set_value(self, value: str) -> None:
-        error = _schedule_value_error(value)
+        error = schedule_value_error(value)
         if error is not None:
-            raise HomeAssistantError(f"Invalid DND schedule: {error}")
+            raise HomeAssistantError(f"Invalid schedule: {error}")
         await super().async_set_value(value)
-
-
-def _schedule_value_error(value: str) -> str | None:
-    if not value:
-        return "enter at least one five-byte interval"
-    if len(value) % 10:
-        return "hex string must contain complete five-byte intervals"
-    if any(character not in "0123456789abcdefABCDEF" for character in value):
-        return "value must contain only hexadecimal characters"
-
-    for offset in range(0, len(value), 10):
-        slot = value[offset : offset + 10]
-        enabled_flag = slot[0:2].upper()
-        if enabled_flag not in {"FF", "7F"}:
-            return f"interval {offset // 10 + 1} must start with FF or 7F"
-        start_hour, start_minute, end_hour, end_minute = (
-            int(slot[index : index + 2], 16) for index in (2, 4, 6, 8)
-        )
-        if start_hour > 23 or end_hour > 23:
-            return f"interval {offset // 10 + 1} hours must be between 00 and 23"
-        if start_minute > 59 or end_minute > 59:
-            return f"interval {offset // 10 + 1} minutes must be between 00 and 59"
-    return None
