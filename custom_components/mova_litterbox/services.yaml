@@ -1,0 +1,30 @@
+send_miot_action:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: mova_litterbox
+    siid:
+      required: true
+      selector:
+        number:
+          min: 1
+          step: 1
+          mode: box
+    aiid:
+      required: true
+      selector:
+        number:
+          min: 1
+          step: 1
+          mode: box
+    arguments:
+      required: false
+      default: []
+      selector:
+        object:
+    confirm:
+      required: true
+      selector:
+        boolean:

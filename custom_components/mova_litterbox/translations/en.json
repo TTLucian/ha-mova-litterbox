@@ -72,5 +72,33 @@
       "delay_cleaning": { "name": "Delay cleaning" },
       "deodorizing_spray_duration": { "name": "Deodorizing spray duration" }
     }
+  },
+  "services": {
+    "send_miot_action": {
+      "name": "Send MIoT action",
+      "description": "Send an experimental MIoT action directly to a MOVA litter box. Use only when you know the action's parameters.",
+      "fields": {
+        "entity_id": {
+          "name": "Device entity",
+          "description": "An entity belonging to the MOVA litter box that should receive the action."
+        },
+        "siid": {
+          "name": "Service instance ID",
+          "description": "The MIoT service instance ID (siid)."
+        },
+        "aiid": {
+          "name": "Action instance ID",
+          "description": "The MIoT action instance ID (aiid) within the service."
+        },
+        "arguments": {
+          "name": "Arguments",
+          "description": "The ordered JSON array of action input arguments. Use an empty array when no arguments are needed."
+        },
+        "confirm": {
+          "name": "Confirm experimental action",
+          "description": "Explicitly confirm that this experimental action should be sent."
+        }
+      }
+    }
   }
 }
