@@ -23,7 +23,8 @@ from .mqtt import MovaMqttClient, PropertyUpdates, create_mqtt_ssl_context
 
 _LOGGER = logging.getLogger(__name__)
 _ACTION_PENDING_TIMEOUT_SECONDS = 120
-_ACTIVE_DEVICE_STATUS_VALUES = {1, 5}
+_ACTIVE_DEVICE_STATUS_VALUES = {1, 2, 3, 5, 7, 17}
+_CONTROL_ACTIONS = {(3, 4), (3, 5), (3, 6)}
 _MOMENTARY_ACTION_PROPERTIES = {(3, 13), (3, 14)}
 
 
@@ -293,11 +294,18 @@ class MovaLitterboxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, siid: int, aiid: int, arguments: list[Any]
     ) -> None:
         """Send an experimental MIoT action and serialize it with other actions."""
-        if self.device_action_in_progress:
+        action = (siid, aiid)
+        is_control_action = action in _CONTROL_ACTIONS
+        if self.device_action_in_progress and not is_control_action:
             raise HomeAssistantError("A MOVA device action is already in progress")
 
+        properties = self.data.get("properties", {}) if self.data else {}
         self._action_request_pending = True
-        self._action_seen_active = False
+        self._action_seen_active = (
+            is_control_action
+            and isinstance(properties, dict)
+            and self._properties_report_action_in_progress(properties)
+        )
         self._action_request_started = monotonic()
         self.async_update_listeners()
         try:

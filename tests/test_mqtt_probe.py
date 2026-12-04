@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.mova_litterbox.button import (
+    MovaEmptyButton,
+    MovaLevelButton,
     MovaManualAirPurificationButton,
+    MovaManualCleanButton,
     MovaManualDeodorizingButton,
 )
 from custom_components.mova_litterbox.coordinator import MovaLitterboxCoordinator
@@ -356,6 +359,26 @@ class MqttProbeTests(unittest.TestCase):
         asyncio.run(button.async_press())
 
         coordinator.async_run_momentary_property_action.assert_awaited_once_with(3, 14)
+
+    def test_verified_miot_action_buttons_send_the_discovered_actions(self) -> None:
+        for button_type, expected_aiid, expected_name in (
+            (MovaManualCleanButton, 1, "Manual Clean"),
+            (MovaEmptyButton, 2, "Empty"),
+            (MovaLevelButton, 3, "Level"),
+        ):
+            with self.subTest(name=expected_name):
+                coordinator = MagicMock()
+                coordinator.async_run_miot_action = AsyncMock()
+                button = button_type(
+                    cast(MovaLitterboxCoordinator, coordinator), "device-id"
+                )
+
+                asyncio.run(button.async_press())
+
+                coordinator.async_run_miot_action.assert_awaited_once_with(
+                    3, expected_aiid, []
+                )
+                self.assertEqual(button._attr_name, expected_name)
 
     def test_manual_air_purification_button_starts_its_miot_action(self) -> None:
         coordinator = MagicMock()

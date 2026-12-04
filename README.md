@@ -31,7 +31,7 @@ Reverse-engineered from the MOVAhome Android app.
 - Air Purification Mode select (quick / standard / long)
 - Delay cleaning (0-30 minutes)
 - Deodorizing spray duration (seconds)
-- Buttons: Manual Air Purification, Manual Deodorizing
+- Buttons: Manual Clean, Empty, Level, Manual Air Purification, Manual Deodorizing
 - DND and DND Fresh Air schedule interval/time/enabled controls
 - Experimental manual MIoT action service for testing candidate service/action IDs
 - Switches: soft stool mode, DND mode, child mode, key light, key tone, auto air purification, deodorizing auto spray, plus experimental controls for unknown integer properties
@@ -173,8 +173,10 @@ The app exposes controls whose command/property definitions are not available in
 | App action or property | Observed device value | Current interpretation |
 | ---------------------- | --------------------- | ---------------------- |
 | Air Purification       | `3.13 = 1`            | Manual air purification; exposed as a button |
-| Level                  | `2.1 = 5`             | Device reports leveling; the command/property used by the app is unknown |
-| Empty                  | `2.1 = 3`             | Seen during an Empty action; exact status meaning and command are unconfirmed |
+| Manual Clean           | Action `3.1`, no args | Starts cleaning; exposed as a button |
+| Empty                  | Action `3.2`, no args | Starts emptying; exposed as a button |
+| Main Level             | Action `3.3`, no args | Starts the main-screen Level action; exposed as a button |
+| Smoothing              | Actions `3.7`-`3.12`, no args | Six directional/strength level commands observed; exact mapping to app choices is unconfirmed |
 | `2.1` status           | `0`, `1`, `2`, `5`, `7`, `17` | Idle, cleaning, cleaning pause, leveling, cleaning cancel, ventilating |
 | `3.17`                 | `6`, `18`, `36`        | Air purification quick, standard, long; writable select exposed |
 | `3.19`                 | `0`, `1`               | DND Fresh Air off, on |
@@ -182,31 +184,33 @@ The app exposes controls whose command/property definitions are not available in
 
 ### Experimental MIoT Action Service
 
-The `mova_litterbox.send_miot_action` service is a manual developer tool for testing a candidate MIoT action request. It sends `method: action` with `params: {did, siid, aiid, in}` where `in` is the ordered `arguments` list. `siid` and `aiid` must be positive integers; `arguments` must be a list whose value types and order depend on the action. This envelope is an educated guess for MOVA's cloud endpoint; the correct action IDs and argument schemas for Clean, Empty, and Level are still unknown. No named buttons for those actions are exposed.
+The `mova_litterbox.send_miot_action` service is a manual developer tool for testing candidate MIoT actions. It sends `method: action` with `params: {did, siid, aiid, in}` where `in` is the ordered `arguments` list. `siid` and `aiid` must be positive integers; `arguments` must be a list whose value types and order depend on the action. Clean (`3.1`), Empty (`3.2`), and the main Level action (`3.3`) are now exposed as buttons and require no arguments.
 
-The action service IDs and argument schemas for all three app actions are unknown. A weak hypothesis is that their service ID (`siid`) could be `2`, because service 2 contains device-status properties. That is not evidence that service 2 exposes these actions. No action IDs (`aiid`) can be inferred from the status values.
+Actions `3.4`, `3.5`, and `3.6` beeped and returned the device to idle during testing. They are plausible cancel, pause, or resume controls, but the exact meaning of each is not known. These control actions are deliberately exempt from the normal “another action in progress” guard so they can be tested while a cycle is running. New operations remain blocked while device status is active.
 
-| App action | `siid` candidate (integer) | `aiid` (integer) | `arguments` (ordered list) |
-| ---------- | -------------------------- | ---------------- | -------------------------- |
-| Clean      | unknown (`2` is a weak hypothesis) | unknown | unknown |
-| Empty      | unknown (`2` is a weak hypothesis) | unknown | unknown |
-| Level      | unknown (`2` is a weak hypothesis) | unknown | unknown |
+| Action family | `siid` | `aiid` | `arguments` | Notes |
+| ------------- | ------ | ------ | ----------- | ----- |
+| Clean         | 3      | 1      | `[]` | Confirmed; button exposed |
+| Empty         | 3      | 2      | `[]` | Confirmed; button exposed |
+| Main Level    | 3      | 3      | `[]` | Confirmed; button exposed |
+| Possible cycle controls | 3 | 4-6 | `[]` | Beep/idle observed; exact cancel/pause/resume mapping unknown |
+| Smoothing     | 3      | 7-12   | `[]` | Level motion observed; exact direction/strength mapping unknown |
 
-This is the service-call shape for each action; replace every `UNKNOWN` with verified values before calling it:
+This is the service-call shape. For example, this is equivalent to the Manual Clean button:
 
 ```yaml
 action: mova_litterbox.send_miot_action
 data:
   entity_id: sensor.litter_box_bedroom_device_status
-  siid: UNKNOWN
-  aiid: UNKNOWN
-  arguments: UNKNOWN
+  siid: 3
+  aiid: 1
+  arguments: []
   confirm: true
 ```
 
-The example is intentionally not executable as written. In particular, observed device status values (`2.1 = 3` for Empty and `2.1 = 5` for Level) are not command parameters, and the observed `4.8` MQTT item is an event ID—not a verified action ID. Do not treat either as an action ID or automate guessed actions.
+For `3.4`-`3.12`, verify the physical motion/state transition after every call. The repeated Level observations do not identify which command maps to Slightly/Moderately/Significantly left or right.
 
-The service requires `confirm: true`, targets the device through one of its entity IDs, and is serialized with the integration's other momentary actions. Test manually with the litter box clear and the cat away from it. Check the sanitized API request/response logs; a successful API acknowledgement does not prove that the action performed the intended behavior.
+The service requires `confirm: true`, targets the device through one of its entity IDs, and is serialized with the integration's other momentary actions. New operations are blocked while `2.1` reports cleaning (`1`), paused (`2`), emptying (`3`), leveling (`5`), canceling (`7`), or ventilating (`17`). Candidate control actions `3.4`-`3.6` bypass that guard for pause/resume/cancel testing. Test manually with the litter box clear and the cat away from it. Check the sanitized API request/response logs; a successful API acknowledgement does not prove that the action performed the intended behavior.
 
 ## API Documentation
 

@@ -20,6 +20,9 @@ async def async_setup_entry(
     did = entry.data[CONF_DID]
     async_add_entities(
         [
+            MovaManualCleanButton(coordinator, did),
+            MovaEmptyButton(coordinator, did),
+            MovaLevelButton(coordinator, did),
             MovaManualAirPurificationButton(coordinator, did),
             MovaManualDeodorizingButton(coordinator, did),
         ]
@@ -69,6 +72,80 @@ class MovaManualAirPurificationButton(MovaMomentaryPropertyButton):
             3,
             13,
             "mdi:air-purifier",
+        )
+
+
+class MovaMiotActionButton(MovaBaseEntity, ButtonEntity):
+    def __init__(
+        self,
+        coordinator: MovaLitterboxCoordinator,
+        did: str,
+        key: str,
+        name: str,
+        siid: int,
+        aiid: int,
+        icon: str,
+    ) -> None:
+        super().__init__(coordinator, did, key, name)
+        self._siid = siid
+        self._aiid = aiid
+        self._attr_icon = icon
+
+    @property
+    def available(self) -> bool:
+        return super().available and not self.coordinator.device_action_in_progress
+
+    async def async_press(self) -> None:
+        try:
+            await self.coordinator.async_run_miot_action(
+                self._siid, self._aiid, []
+            )
+        except MovaAuthError as err:
+            raise HomeAssistantError(
+                f"Authentication failed while starting {self.name}: {err}"
+            ) from err
+        except MovaApiError as err:
+            raise HomeAssistantError(
+                f"Failed to start {self.name}: {err}"
+            ) from err
+
+
+class MovaManualCleanButton(MovaMiotActionButton):
+    def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
+        super().__init__(
+            coordinator,
+            did,
+            "manual_clean",
+            "Manual Clean",
+            3,
+            1,
+            "mdi:broom",
+        )
+
+
+class MovaEmptyButton(MovaMiotActionButton):
+    def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
+        super().__init__(
+            coordinator,
+            did,
+            "empty",
+            "Empty",
+            3,
+            2,
+            "mdi:delete-empty-outline",
+        )
+
+
+class MovaLevelButton(MovaMiotActionButton):
+    def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
+        super().__init__(
+            coordinator,
+            did,
+            "level",
+            "Level",
+            3,
+            3,
+            "mdi:format-horizontal-align-center",
         )
 
 
