@@ -1,5 +1,4 @@
 import unittest
-from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 from custom_components.mova_litterbox.sensor import (
@@ -53,11 +52,14 @@ class ScheduleSensorTests(unittest.TestCase):
         coordinator.data = {"properties": {(2, 5): 1796222463}}
         sensor = MovaTimestampSensor(coordinator, "device-id")
 
+        self.assertEqual(sensor.native_value, "14:41")
         self.assertEqual(
-            sensor.native_value,
-            datetime(2026, 12, 2, 14, 41, 3, tzinfo=timezone.utc),
+            sensor.extra_state_attributes,
+            {
+                "raw_timestamp": 1796222463,
+                "utc_timestamp": "2026-12-02T14:41:03+00:00",
+            },
         )
-        self.assertEqual(sensor.extra_state_attributes, {"raw_timestamp": 1796222463})
 
 
 if __name__ == "__main__":

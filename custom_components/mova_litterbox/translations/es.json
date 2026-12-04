@@ -79,6 +79,9 @@
       "manual_clean": { "name": "Limpieza manual" },
       "empty": { "name": "Vaciar" },
       "level": { "name": "Nivelar" },
+      "action_3_4_test": { "name": "Acción 3.4 de prueba" },
+      "action_3_5_test": { "name": "Acción 3.5 de prueba" },
+      "action_3_6_test": { "name": "Acción 3.6 de prueba" },
       "manual_air_purification": { "name": "Purificación manual del aire" },
       "manual_deodorizing": { "name": "Desodorización manual" }
     },

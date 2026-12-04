@@ -79,6 +79,9 @@
       "manual_clean": { "name": "Nettoyage manuel" },
       "empty": { "name": "Vider" },
       "level": { "name": "Niveler" },
+      "action_3_4_test": { "name": "Action 3.4 test" },
+      "action_3_5_test": { "name": "Action 3.5 test" },
+      "action_3_6_test": { "name": "Action 3.6 test" },
       "manual_air_purification": { "name": "Purification d'air manuelle" },
       "manual_deodorizing": { "name": "Désodorisation manuelle" }
     },

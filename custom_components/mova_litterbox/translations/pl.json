@@ -79,6 +79,9 @@
       "manual_clean": { "name": "Czyszczenie ręczne" },
       "empty": { "name": "Opróżnij" },
       "level": { "name": "Wyrównaj" },
+      "action_3_4_test": { "name": "Test akcji 3.4" },
+      "action_3_5_test": { "name": "Test akcji 3.5" },
+      "action_3_6_test": { "name": "Test akcji 3.6" },
       "manual_air_purification": { "name": "Ręczne oczyszczanie powietrza" },
       "manual_deodorizing": { "name": "Ręczna dezodoryzacja" }
     },

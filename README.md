@@ -98,7 +98,7 @@ The litter box uses the MIoT protocol with service IDs (siid) and property IDs (
 | ---- | ------------- | ---- | --- | ------ |
 | 1    | Device status | int  | R   | 0 = idle; 1 = cleaning; 2 = cleaning pause; 3 = unconfirmed (seen during Empty); 5 = leveling; 7 = cleaning cancel; 17 = ventilating |
 | 2    | Error code    | int  | R   | 0 = no error |
-| 5    | Device time   | int  | R   | Unix epoch; exposed as a UTC timestamp sensor, with the raw value in `raw_timestamp` |
+| 5    | Device time   | int  | R   | Exposed as `HH:MM`; raw epoch and full UTC timestamp are retained as attributes |
 | 6    | Unknown       | int  | R   |        |
 | 9    | Unknown       | int  | R   |        |
 | 10   | Unknown       | int  | R   |        |

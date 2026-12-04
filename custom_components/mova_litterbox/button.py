@@ -23,6 +23,9 @@ async def async_setup_entry(
             MovaManualCleanButton(coordinator, did),
             MovaEmptyButton(coordinator, did),
             MovaLevelButton(coordinator, did),
+            MovaMiotActionControlTestButton(coordinator, did, 4),
+            MovaMiotActionControlTestButton(coordinator, did, 5),
+            MovaMiotActionControlTestButton(coordinator, did, 6),
             MovaManualAirPurificationButton(coordinator, did),
             MovaManualDeodorizingButton(coordinator, did),
         ]
@@ -123,6 +126,26 @@ class MovaManualCleanButton(MovaMiotActionButton):
             1,
             "mdi:broom",
         )
+
+
+class MovaMiotActionControlTestButton(MovaMiotActionButton):
+    def __init__(
+        self, coordinator: MovaLitterboxCoordinator, did: str, aiid: int
+    ) -> None:
+        super().__init__(
+            coordinator,
+            did,
+            f"action_3_{aiid}_test",
+            f"Action 3.{aiid} Test",
+            3,
+            aiid,
+            "mdi:help-circle-outline",
+        )
+        self._attr_translation_key = f"action_3_{aiid}_test"
+
+    @property
+    def available(self) -> bool:
+        return super(MovaMiotActionButton, self).available
 
 
 class MovaEmptyButton(MovaMiotActionButton):

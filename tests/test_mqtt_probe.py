@@ -13,6 +13,7 @@ from custom_components.mova_litterbox.button import (
     MovaManualAirPurificationButton,
     MovaManualCleanButton,
     MovaManualDeodorizingButton,
+    MovaMiotActionControlTestButton,
 )
 from custom_components.mova_litterbox.coordinator import MovaLitterboxCoordinator
 from custom_components.mova_litterbox.mqtt import (
@@ -379,6 +380,31 @@ class MqttProbeTests(unittest.TestCase):
                     3, expected_aiid, []
                 )
                 self.assertEqual(button._attr_name, expected_name)
+
+    def test_action_control_test_buttons_bypass_busy_state(self) -> None:
+        for aiid in (4, 5, 6):
+            with self.subTest(aiid=aiid):
+                coordinator = MagicMock()
+                coordinator.last_update_success = True
+                coordinator.device_action_in_progress = True
+                coordinator.async_run_miot_action = AsyncMock()
+                button = MovaMiotActionControlTestButton(
+                    cast(MovaLitterboxCoordinator, coordinator),
+                    "device-id",
+                    aiid,
+                )
+
+                self.assertTrue(button.available)
+                asyncio.run(button.async_press())
+
+                coordinator.async_run_miot_action.assert_awaited_once_with(
+                    3, aiid, []
+                )
+                self.assertEqual(button._attr_name, f"Action 3.{aiid} Test")
+                self.assertEqual(
+                    button._attr_translation_key,
+                    f"action_3_{aiid}_test",
+                )
 
     def test_manual_air_purification_button_starts_its_miot_action(self) -> None:
         coordinator = MagicMock()

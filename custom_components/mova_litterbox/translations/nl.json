@@ -79,6 +79,9 @@
       "manual_clean": { "name": "Handmatig reinigen" },
       "empty": { "name": "Legen" },
       "level": { "name": "Egaliseren" },
+      "action_3_4_test": { "name": "Actie 3.4 testen" },
+      "action_3_5_test": { "name": "Actie 3.5 testen" },
+      "action_3_6_test": { "name": "Actie 3.6 testen" },
       "manual_air_purification": { "name": "Handmatige luchtreiniging" },
       "manual_deodorizing": { "name": "Handmatig deodoriseren" }
     },

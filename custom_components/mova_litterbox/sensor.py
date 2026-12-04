@@ -184,28 +184,34 @@ class MovaSerialNumberSensor(MovaBaseSensor):
 class MovaTimestampSensor(MovaBaseSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:clock-outline"
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, coordinator: MovaLitterboxCoordinator, did: str) -> None:
         super().__init__(coordinator, did, "device_time", "Device Time")
 
     @property
-    def native_value(self) -> datetime | None:
+    def native_value(self) -> str | None:
         props = self.coordinator.data.get("properties", {})
         value = props.get((2, 5))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         try:
-            return datetime.fromtimestamp(value, tz=timezone.utc)
+            return datetime.fromtimestamp(value, tz=timezone.utc).strftime("%H:%M")
         except (OSError, OverflowError, ValueError):
             return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         value = self.coordinator.data.get("properties", {}).get((2, 5))
-        if value is None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             return {}
-        return {"raw_timestamp": value}
+        try:
+            timestamp = datetime.fromtimestamp(value, tz=timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            return {"raw_timestamp": value}
+        return {
+            "raw_timestamp": value,
+            "utc_timestamp": timestamp.isoformat(),
+        }
 
 
 class MovaUnknownPropertySensor(MovaBaseSensor):
