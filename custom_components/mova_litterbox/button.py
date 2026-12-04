@@ -43,6 +43,7 @@ class MovaMomentaryPropertyButton(MovaBaseEntity, ButtonEntity):
         super().__init__(coordinator, did, key, name)
         self._siid = siid
         self._piid = piid
+        self._attr_translation_key = key
         self._attr_icon = icon
 
     @property
@@ -87,6 +88,7 @@ class MovaMiotActionButton(MovaBaseEntity, ButtonEntity):
         icon: str,
     ) -> None:
         super().__init__(coordinator, did, key, name)
+        self._attr_translation_key = key
         self._siid = siid
         self._aiid = aiid
         self._attr_icon = icon

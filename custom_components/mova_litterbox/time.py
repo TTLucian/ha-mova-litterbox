@@ -50,6 +50,7 @@ class MovaScheduleTimeEntity(MovaScheduleEntity, TimeEntity):
             f"{definition.key}_{field}_time",
             f"{definition.name} {label}",
         )
+        self._attr_translation_key = f"{definition.key}_{field}_time"
         self._field = field
 
     @property

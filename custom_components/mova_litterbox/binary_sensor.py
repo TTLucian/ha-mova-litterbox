@@ -40,6 +40,7 @@ class MovaMqttConnectionSensor(MovaBaseEntity, BinarySensorEntity):
         super().__init__(
             coordinator, did, "mqtt_broker_connection", "MOVA MQTT Broker Connection"
         )
+        self._attr_translation_key = "mqtt_broker_connection"
 
     @property
     def available(self) -> bool:
@@ -67,6 +68,7 @@ class MovaDeviceReachabilitySensor(MovaBaseEntity, BinarySensorEntity):
         super().__init__(
             coordinator, did, "device_reachability", "MOVA Device Reachability"
         )
+        self._attr_translation_key = "device_reachability"
 
     @property
     def available(self) -> bool:

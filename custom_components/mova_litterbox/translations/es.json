@@ -66,11 +66,31 @@
       "deodorizing_auto_spray": { "name": "Spray desodorizante automático" }
     },
     "select": {
-      "cleaning_mode": { "name": "Modo de limpieza" }
+      "cleaning_mode": { "name": "Modo de limpieza" },
+      "air_purification_mode": { "name": "Modo de purificación de aire" },
+      "dnd_schedule_interval": { "name": "Intervalo de horario DND" },
+      "dnd_fresh_air_schedule_interval": { "name": "Intervalo de aire fresco DND" }
     },
     "number": {
       "delay_cleaning": { "name": "Limpieza retardada" },
       "deodorizing_spray_duration": { "name": "Duración del spray desodorizante" }
+    },
+    "button": {
+      "manual_clean": { "name": "Limpieza manual" },
+      "empty": { "name": "Vaciar" },
+      "level": { "name": "Nivelar" },
+      "manual_air_purification": { "name": "Purificación manual del aire" },
+      "manual_deodorizing": { "name": "Desodorización manual" }
+    },
+    "binary_sensor": {
+      "mqtt_broker_connection": { "name": "Conexión al broker MQTT de MOVA" },
+      "device_reachability": { "name": "Accesibilidad del dispositivo MOVA" }
+    },
+    "time": {
+      "dnd_schedule_start_time": { "name": "Inicio del horario DND" },
+      "dnd_schedule_end_time": { "name": "Fin del horario DND" },
+      "dnd_fresh_air_schedule_start_time": { "name": "Inicio de aire fresco DND" },
+      "dnd_fresh_air_schedule_end_time": { "name": "Fin de aire fresco DND" }
     }
   }
 }

@@ -66,11 +66,31 @@
       "deodorizing_auto_spray": { "name": "Автоматический спрей-дезодорант" }
     },
     "select": {
-      "cleaning_mode": { "name": "Режим очистки" }
+      "cleaning_mode": { "name": "Режим очистки" },
+      "air_purification_mode": { "name": "Режим очистки воздуха" },
+      "dnd_schedule_interval": { "name": "Интервал расписания DND" },
+      "dnd_fresh_air_schedule_interval": { "name": "Интервал свежего воздуха DND" }
     },
     "number": {
       "delay_cleaning": { "name": "Отложенная очистка" },
       "deodorizing_spray_duration": { "name": "Длительность распыления дезодоранта" }
+    },
+    "button": {
+      "manual_clean": { "name": "Ручная очистка" },
+      "empty": { "name": "Опорожнение" },
+      "level": { "name": "Выравнивание" },
+      "manual_air_purification": { "name": "Ручная очистка воздуха" },
+      "manual_deodorizing": { "name": "Ручная дезодорация" }
+    },
+    "binary_sensor": {
+      "mqtt_broker_connection": { "name": "Подключение к брокеру MQTT MOVA" },
+      "device_reachability": { "name": "Доступность устройства MOVA" }
+    },
+    "time": {
+      "dnd_schedule_start_time": { "name": "Начало расписания DND" },
+      "dnd_schedule_end_time": { "name": "Конец расписания DND" },
+      "dnd_fresh_air_schedule_start_time": { "name": "Начало свежего воздуха DND" },
+      "dnd_fresh_air_schedule_end_time": { "name": "Конец свежего воздуха DND" }
     }
   }
 }

@@ -66,11 +66,31 @@
       "deodorizing_auto_spray": { "name": "Deodorizing auto spray" }
     },
     "select": {
-      "cleaning_mode": { "name": "Cleaning mode" }
+      "cleaning_mode": { "name": "Cleaning mode" },
+      "air_purification_mode": { "name": "Air purification mode" },
+      "dnd_schedule_interval": { "name": "DND schedule interval" },
+      "dnd_fresh_air_schedule_interval": { "name": "DND Fresh Air schedule interval" }
     },
     "number": {
       "delay_cleaning": { "name": "Delay cleaning" },
       "deodorizing_spray_duration": { "name": "Deodorizing spray duration" }
+    },
+    "button": {
+      "manual_clean": { "name": "Manual clean" },
+      "empty": { "name": "Empty" },
+      "level": { "name": "Level" },
+      "manual_air_purification": { "name": "Manual air purification" },
+      "manual_deodorizing": { "name": "Manual deodorizing" }
+    },
+    "binary_sensor": {
+      "mqtt_broker_connection": { "name": "MOVA MQTT broker connection" },
+      "device_reachability": { "name": "MOVA device reachability" }
+    },
+    "time": {
+      "dnd_schedule_start_time": { "name": "DND schedule start time" },
+      "dnd_schedule_end_time": { "name": "DND schedule end time" },
+      "dnd_fresh_air_schedule_start_time": { "name": "DND Fresh Air schedule start time" },
+      "dnd_fresh_air_schedule_end_time": { "name": "DND Fresh Air schedule end time" }
     }
   },
   "services": {

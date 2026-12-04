@@ -58,6 +58,7 @@ class MovaCleaningModeSelect(MovaBaseEntity, SelectEntity):
         did: str,
     ) -> None:
         super().__init__(coordinator, did, "cleaning_mode", "Cleaning Mode")
+        self._attr_translation_key = "cleaning_mode"
         self._attr_options = list(CLEANING_MODES.values())
 
     @property
@@ -95,6 +96,7 @@ class MovaAirPurificationModeSelect(MovaBaseEntity, SelectEntity):
             "air_purification_mode",
             "Air Purification Mode",
         )
+        self._attr_translation_key = "air_purification_mode"
         self._attr_options = list(AIR_PURIFICATION_MODES)
 
     @property
@@ -138,6 +140,7 @@ class MovaScheduleSlotSelect(MovaScheduleEntity, SelectEntity):
             f"{definition.key}_interval",
             f"{definition.name} Interval",
         )
+        self._attr_translation_key = f"{definition.key}_interval"
 
     @property
     def options(self) -> list[str]:
